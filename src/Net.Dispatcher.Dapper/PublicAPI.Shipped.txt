@@ -1,1 +1,8 @@
 #nullable enable
+Net.Dispatcher.DapperDispatcherBuilderExtensions
+Net.Dispatcher.DbSession
+Net.Dispatcher.DbSession.Connection.get -> System.Data.Common.DbConnection!
+Net.Dispatcher.DbSession.Dispose() -> void
+Net.Dispatcher.DbSession.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Net.Dispatcher.DbSession.Transaction.get -> System.Data.Common.DbTransaction?
+static Net.Dispatcher.DapperDispatcherBuilderExtensions.WithDapper(this Net.Dispatcher.DispatcherBuilder! builder, System.Func<System.IServiceProvider!, System.Data.Common.DbConnection!>! createConnection) -> Net.Dispatcher.DispatcherBuilder!

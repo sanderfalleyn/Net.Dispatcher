@@ -1,4 +1,8 @@
 #nullable enable
+Net.Dispatcher.DispatcherBuilder
+Net.Dispatcher.DispatcherBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+Net.Dispatcher.DispatcherBuilder.Types.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Net.Dispatcher.DispatcherBuilder.WithTransactions<TProvider>() -> Net.Dispatcher.DispatcherBuilder!
 Net.Dispatcher.DispatcherOptions
 Net.Dispatcher.DispatcherOptions.AddStep(System.Type! stepType) -> Net.Dispatcher.DispatcherOptions!
 Net.Dispatcher.DispatcherOptions.DispatcherOptions() -> void
@@ -24,23 +28,45 @@ Net.Dispatcher.ICurrentUser.Principal.get -> System.Security.Claims.ClaimsPrinci
 Net.Dispatcher.IDispatcher
 Net.Dispatcher.IDispatcher.SendAsync(Net.Dispatcher.ICommand! command, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Net.Dispatcher.IDispatcher.SendAsync<TResponse>(Net.Dispatcher.IRequest<TResponse>! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TResponse>!
-Net.Dispatcher.IDispatcher.ValidateAsync(object! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<FluentValidation.Results.ValidationResult!>!
+Net.Dispatcher.IDispatcher.ValidateAsync(object! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>!>!
 Net.Dispatcher.IPipelineStep<TRequest, TResponse>
 Net.Dispatcher.IPipelineStep<TRequest, TResponse>.HandleAsync(TRequest request, System.Func<System.Threading.Tasks.Task<TResponse>!>! next, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
 Net.Dispatcher.IRequest<TResponse>
 Net.Dispatcher.IRequestHandler<TRequest, TResponse>
 Net.Dispatcher.IRequestHandler<TRequest, TResponse>.HandleAsync(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
+Net.Dispatcher.IRequestValidator<TRequest>
+Net.Dispatcher.IRequestValidator<TRequest>.ValidateAsync(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>!>!
+Net.Dispatcher.ITransactionProvider
+Net.Dispatcher.ITransactionProvider.RunCommandAsync<TResponse>(System.Func<System.Threading.Tasks.Task<TResponse>!>! command, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
+Net.Dispatcher.ITransactionProvider.RunReadAsync<TResponse>(System.Func<System.Threading.Tasks.Task<TResponse>!>! read, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
+Net.Dispatcher.InvalidRequestException
+Net.Dispatcher.InvalidRequestException.Errors.get -> System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>!
+Net.Dispatcher.InvalidRequestException.InvalidRequestException(System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>! errors) -> void
 Net.Dispatcher.LoggedExceptions
 Net.Dispatcher.NoResponse
 Net.Dispatcher.NoResponse.Equals(Net.Dispatcher.NoResponse other) -> bool
 Net.Dispatcher.NoResponse.NoResponse() -> void
 Net.Dispatcher.NotFoundException
 Net.Dispatcher.NotFoundException.NotFoundException(string! entity, object! key) -> void
+Net.Dispatcher.ValidationError
+Net.Dispatcher.ValidationError.<Clone>$() -> Net.Dispatcher.ValidationError!
+Net.Dispatcher.ValidationError.Deconstruct(out string! PropertyName, out string! Message) -> void
+Net.Dispatcher.ValidationError.Equals(Net.Dispatcher.ValidationError? other) -> bool
+Net.Dispatcher.ValidationError.Message.get -> string!
+Net.Dispatcher.ValidationError.Message.init -> void
+Net.Dispatcher.ValidationError.PropertyName.get -> string!
+Net.Dispatcher.ValidationError.PropertyName.init -> void
+Net.Dispatcher.ValidationError.ValidationError(string! PropertyName, string! Message) -> void
 override Net.Dispatcher.NoResponse.GetHashCode() -> int
-static Net.Dispatcher.DispatcherServiceCollectionExtensions.AddDispatcher<TDbContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Reflection.Assembly! assembly, System.Action<Net.Dispatcher.DispatcherOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+override Net.Dispatcher.ValidationError.Equals(object? obj) -> bool
+override Net.Dispatcher.ValidationError.GetHashCode() -> int
+override Net.Dispatcher.ValidationError.ToString() -> string!
+static Net.Dispatcher.DispatcherServiceCollectionExtensions.AddDispatcher(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Reflection.Assembly! assembly, System.Action<Net.Dispatcher.DispatcherOptions!>? configure = null) -> Net.Dispatcher.DispatcherBuilder!
 static Net.Dispatcher.DispatcherServiceCollectionExtensions.AddDispatcherProblemDetails(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Net.Dispatcher.LoggedExceptions.Contains(System.Exception! exception) -> bool
 static Net.Dispatcher.NoResponse.operator !=(Net.Dispatcher.NoResponse left, Net.Dispatcher.NoResponse right) -> bool
 static Net.Dispatcher.NoResponse.operator ==(Net.Dispatcher.NoResponse left, Net.Dispatcher.NoResponse right) -> bool
+static Net.Dispatcher.ValidationError.operator !=(Net.Dispatcher.ValidationError? left, Net.Dispatcher.ValidationError? right) -> bool
+static Net.Dispatcher.ValidationError.operator ==(Net.Dispatcher.ValidationError? left, Net.Dispatcher.ValidationError? right) -> bool
 ~override Net.Dispatcher.NoResponse.Equals(object obj) -> bool
 ~override Net.Dispatcher.NoResponse.ToString() -> string
