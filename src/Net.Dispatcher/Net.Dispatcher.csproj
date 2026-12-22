@@ -2,29 +2,13 @@
 
   <PropertyGroup>
     <PackageId>Net.Dispatcher</PackageId>
-    <Description>A dispatcher for Blazor Server and Web APIs. Every Request runs in its own DI scope, or in the scope of the HTTP request in a Web API, is authorized and validated with FluentValidation, and a Command runs in an EF Core transaction. The app refuses to start when a Request has no Handler or no authorization attribute.</Description>
-    <PackageTags>blazor;blazor-server;web-api;aspnetcore;problem-details;dispatcher;mediator;cqrs;vertical-slice;fluentvalidation;efcore</PackageTags>
-    <Authors>Net.Dispatcher contributors</Authors>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
-
-    <!-- The repository URL comes from the git remote; Source Link lets a debugger step into these sources. -->
-    <PublishRepositoryUrl>true</PublishRepositoryUrl>
-    <EmbedUntrackedSources>true</EmbedUntrackedSources>
-    <IncludeSymbols>true</IncludeSymbols>
-    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
-
-    <!-- IntelliSense in the app shows the XML comments; a public member without one breaks the build. -->
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
+    <Description>A dispatcher for Blazor Server and Web APIs, without package dependencies. Every Request runs in its own DI scope, or in the scope of the HTTP request in a Web API, is authorized and validated, and a Command runs in a transaction of the database library you choose. The app refuses to start when a Request has no Handler or no authorization attribute.</Description>
+    <PackageTags>blazor;blazor-server;web-api;aspnetcore;problem-details;dispatcher;mediator;cqrs;vertical-slice</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- AuthenticationStateProvider, the authorization services and ComponentBase. -->
+    <!-- AuthenticationStateProvider, the authorization services, ComponentBase and the exception handler. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="FluentValidation" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore" />
-    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

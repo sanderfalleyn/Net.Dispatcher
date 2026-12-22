@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -26,15 +25,15 @@ internal sealed class DispatcherExceptionHandler(IProblemDetailsService problemD
     // The message of a ForbiddenException names the Request type: it stays in the log, not in the response.
     private static ProblemDetails? ProblemFor(Exception exception, ClaimsPrincipal user) => exception switch
     {
-        ValidationException validation => new HttpValidationProblemDetails(ErrorsPerField(validation)) { Status = StatusCodes.Status400BadRequest },
+        InvalidRequestException invalid => new HttpValidationProblemDetails(ErrorsPerField(invalid)) { Status = StatusCodes.Status400BadRequest },
         ForbiddenException when user.Identity is not { IsAuthenticated: true } => new ProblemDetails { Status = StatusCodes.Status401Unauthorized },
         ForbiddenException => new ProblemDetails { Status = StatusCodes.Status403Forbidden },
         NotFoundException notFound => new ProblemDetails { Status = StatusCodes.Status404NotFound, Detail = notFound.Message },
         _ => null,
     };
 
-    private static Dictionary<string, string[]> ErrorsPerField(ValidationException exception) =>
+    private static Dictionary<string, string[]> ErrorsPerField(InvalidRequestException exception) =>
         exception.Errors
             .GroupBy(error => error.PropertyName, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.Select(error => error.ErrorMessage).ToArray(), StringComparer.Ordinal);
+            .ToDictionary(group => group.Key, group => group.Select(error => error.Message).ToArray(), StringComparer.Ordinal);
 }

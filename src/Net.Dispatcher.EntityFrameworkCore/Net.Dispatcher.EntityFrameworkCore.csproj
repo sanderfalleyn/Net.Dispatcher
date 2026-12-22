@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Net.Dispatcher.EntityFrameworkCore</PackageId>
+    <Description>Runs every Net.Dispatcher Command in an EF Core transaction that the Dispatcher saves and commits; a Request that only reads gets a DbContext that does not track changes.</Description>
+    <PackageTags>dispatcher;efcore;entity-framework-core;transaction;unit-of-work</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Net.Dispatcher/Net.Dispatcher.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>

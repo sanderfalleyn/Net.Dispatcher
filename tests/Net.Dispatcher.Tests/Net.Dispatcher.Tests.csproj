@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Dapper" />
     <PackageReference Include="FreeAssertions" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
@@ -19,6 +20,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Net.Dispatcher\Net.Dispatcher.csproj" />
+    <ProjectReference Include="..\..\src\Net.Dispatcher.Dapper\Net.Dispatcher.Dapper.csproj" />
+    <ProjectReference Include="..\..\src\Net.Dispatcher.EntityFrameworkCore\Net.Dispatcher.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\..\src\Net.Dispatcher.FluentValidation\Net.Dispatcher.FluentValidation.csproj" />
+    <ProjectReference Include="..\..\src\Net.Dispatcher.NHibernate\Net.Dispatcher.NHibernate.csproj" />
     <!-- For the analyzer tests; Directory.Build.props also runs it as an analyzer on this project. -->
     <ProjectReference Include="..\..\build\Net.Dispatcher.Analyzers\Net.Dispatcher.Analyzers.csproj" />
   </ItemGroup>

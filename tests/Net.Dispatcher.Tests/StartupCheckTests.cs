@@ -9,7 +9,7 @@ public sealed class StartupCheckTests
     [Fact]
     public void The_test_features_pass_the_checks()
     {
-        var register = () => new ServiceCollection().AddDispatcher<TestDbContext>(PipelineTestFeatures.Types);
+        var register = () => new ServiceCollection().AddDispatcher(PipelineTestFeatures.Types);
 
         register.Should().NotThrow();
     }
@@ -52,7 +52,7 @@ public sealed class StartupCheckTests
     [Fact]
     public void AddDispatcher_refuses_to_start_and_lists_every_problem()
     {
-        var register = () => new ServiceCollection().AddDispatcher<TestDbContext>(
+        var register = () => new ServiceCollection().AddDispatcher(
             [typeof(BrokenFeatures.NoHandler.Request), typeof(BrokenFeatures.NoAuthorization.Request), typeof(BrokenFeatures.NoAuthorization.Handler)]);
 
         register.Should().Throw<InvalidOperationException>()
@@ -63,7 +63,7 @@ public sealed class StartupCheckTests
     [Fact]
     public void AddDispatcher_registers_a_class_named_Query_as_itself()
     {
-        var services = new ServiceCollection().AddDispatcher<TestDbContext>([typeof(OpenProbesQuery)]);
+        var services = new ServiceCollection().AddDispatcher([typeof(OpenProbesQuery)]).Services;
 
         services.Should().Contain(service => service.ServiceType == typeof(OpenProbesQuery) && service.Lifetime == ServiceLifetime.Scoped);
     }

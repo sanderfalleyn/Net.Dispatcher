@@ -1,4 +1,3 @@
-using FluentValidation;
 using Net.Dispatcher.Tests.TestInfrastructure;
 using static Net.Dispatcher.Tests.PipelineTestFeatures;
 
@@ -16,7 +15,7 @@ public sealed class CustomStepTests
         var sendInvalid = () => app.Dispatcher.SendAsync(new Echo.Request(""), CancellationToken);
         var sendValid = () => app.Dispatcher.SendAsync(new Echo.Request("hello"), CancellationToken);
 
-        await sendInvalid.Should().ThrowAsync<ValidationException>();
+        await sendInvalid.Should().ThrowAsync<InvalidRequestException>();
         (await sendValid.Should().ThrowAsync<InvalidOperationException>()).WithMessage(TestSteps.FailingStepMessage);
     }
 

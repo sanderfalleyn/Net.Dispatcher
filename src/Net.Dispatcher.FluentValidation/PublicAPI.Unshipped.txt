@@ -1,0 +1,3 @@
+#nullable enable
+Net.Dispatcher.FluentValidationDispatcherBuilderExtensions
+static Net.Dispatcher.FluentValidationDispatcherBuilderExtensions.WithFluentValidation(this Net.Dispatcher.DispatcherBuilder! builder) -> Net.Dispatcher.DispatcherBuilder!

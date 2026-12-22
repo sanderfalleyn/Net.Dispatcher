@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using FluentValidation;
-using FluentValidation.Results;
 using Microsoft.Extensions.DependencyInjection;
 using Net.Dispatcher.Steps;
 
@@ -10,7 +8,7 @@ namespace Net.Dispatcher;
 // generic world: one instance per Request type, created once and cached.
 internal abstract class RequestRunner
 {
-    public abstract Task<ValidationResult> ValidateAsync(object request, IServiceProvider services, CancellationToken cancellationToken);
+    public abstract Task<IReadOnlyList<ValidationError>> ValidateAsync(object request, IServiceProvider services, CancellationToken cancellationToken);
 }
 
 internal abstract class RequestRunner<TResponse> : RequestRunner
@@ -36,10 +34,10 @@ internal abstract class RequestRunner<TRequest, TResponse> : RequestRunner<TResp
         return next();
     }
 
-    public sealed override async Task<ValidationResult> ValidateAsync(object request, IServiceProvider services, CancellationToken cancellationToken)
+    public sealed override async Task<IReadOnlyList<ValidationError>> ValidateAsync(object request, IServiceProvider services, CancellationToken cancellationToken)
     {
         await services.GetRequiredService<RequestAuthorizer>().AuthorizeAsync(typeof(TRequest));
-        return await RequestValidation.ValidateAsync((TRequest)request, services.GetServices<IValidator<TRequest>>(), cancellationToken);
+        return await RequestValidation.ValidateAsync((TRequest)request, services.GetServices<IRequestValidator<TRequest>>(), cancellationToken);
     }
 
     protected abstract Task<TResponse> HandleAsync(TRequest request, IServiceProvider services, CancellationToken cancellationToken);

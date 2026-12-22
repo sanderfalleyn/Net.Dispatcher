@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Net.Dispatcher.Dapper</PackageId>
+    <Description>Runs every Net.Dispatcher Command in an ADO.NET transaction on a connection of its own, for Dapper or plain ADO.NET. No package dependencies, not even Dapper.</Description>
+    <PackageTags>dispatcher;dapper;ado-net;transaction;unit-of-work</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Net.Dispatcher/Net.Dispatcher.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>

@@ -1,5 +1,3 @@
-using FluentValidation;
-using FluentValidation.Results;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 
@@ -8,7 +6,7 @@ namespace Net.Dispatcher.Forms;
 /// <summary>
 /// Shows the Validator's errors on the fields of an <see cref="EditForm"/> whose model is a Request.
 /// When a field changes it runs only the Validator through <see cref="IDispatcher.ValidateAsync"/>;
-/// on submit, wrap the send in <see cref="SubmitAsync{TResponse}"/> so a <see cref="ValidationException"/>
+/// on submit, wrap the send in <see cref="SubmitAsync{TResponse}"/> so an <see cref="InvalidRequestException"/>
 /// from the pipeline ends up on the fields too.
 /// </summary>
 public sealed class DispatcherValidation(IDispatcher dispatcher) : ComponentBase, IDisposable
@@ -28,7 +26,7 @@ public sealed class DispatcherValidation(IDispatcher dispatcher) : ComponentBase
         {
             return await send();
         }
-        catch (ValidationException exception)
+        catch (InvalidRequestException exception)
         {
             ShowMessages(exception.Errors);
             return null;
@@ -44,7 +42,7 @@ public sealed class DispatcherValidation(IDispatcher dispatcher) : ComponentBase
             await send();
             return true;
         }
-        catch (ValidationException exception)
+        catch (InvalidRequestException exception)
         {
             ShowMessages(exception.Errors);
             return false;
@@ -75,11 +73,11 @@ public sealed class DispatcherValidation(IDispatcher dispatcher) : ComponentBase
 
         try
         {
-            var result = await dispatcher.ValidateAsync(editContext.Model);
+            var errors = await dispatcher.ValidateAsync(editContext.Model);
             messages.Clear(field);
-            foreach (var error in result.Errors.Where(error => error.PropertyName == field.FieldName))
+            foreach (var error in errors.Where(error => error.PropertyName == field.FieldName))
             {
-                messages.Add(field, error.ErrorMessage);
+                messages.Add(field, error.Message);
             }
 
             editContext.NotifyValidationStateChanged();
@@ -91,13 +89,13 @@ public sealed class DispatcherValidation(IDispatcher dispatcher) : ComponentBase
         }
     }
 
-    private void ShowMessages(IEnumerable<ValidationFailure> errors)
+    private void ShowMessages(IEnumerable<ValidationError> errors)
     {
         if (editContext is null || messages is null) return;
 
         foreach (var error in errors)
         {
-            messages.Add(editContext.Field(error.PropertyName), error.ErrorMessage);
+            messages.Add(editContext.Field(error.PropertyName), error.Message);
         }
 
         editContext.NotifyValidationStateChanged();

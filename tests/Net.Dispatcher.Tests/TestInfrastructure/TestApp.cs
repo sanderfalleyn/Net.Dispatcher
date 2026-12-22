@@ -19,7 +19,15 @@ public sealed class TestApp(ServiceProvider provider, SqliteConnection keepAlive
 
     public IDispatcher Dispatcher => outerScope.ServiceProvider.GetRequiredService<IDispatcher>();
 
-    public static TestApp Create(ClaimsPrincipal? user = null, Action<DispatcherOptions>? configure = null)
+    /// <summary>The pipeline test Features, with EF Core transactions and FluentValidation.</summary>
+    public static TestApp Create(ClaimsPrincipal? user = null, Action<DispatcherOptions>? configure = null) =>
+        Create(PipelineTestFeatures.Types, (dispatcher, _) => dispatcher.WithEntityFrameworkCore<TestDbContext>().WithFluentValidation(), user, configure);
+
+    /// <summary>
+    /// <paramref name="features"/>, with the transaction provider and validators that <paramref name="choose"/> picks.
+    /// It gets the connection string of the test's database.
+    /// </summary>
+    public static TestApp Create(IEnumerable<Type> features, Action<DispatcherBuilder, string> choose, ClaimsPrincipal? user = null, Action<DispatcherOptions>? configure = null)
     {
         // Every DbContext opens its own connection, as with a real database. The database lives as long as one stays open.
         var connectionString = $"Data Source=Tests{Guid.NewGuid():N};Mode=Memory;Cache=Shared;Pooling=False";
@@ -36,7 +44,7 @@ public sealed class TestApp(ServiceProvider provider, SqliteConnection keepAlive
         services.AddScoped(_ => authenticationStateProvider);
         services.AddDbContext<TestDbContext>(options => options.UseSqlite(connectionString));
         services.AddScoped<ScopeMarker>();
-        services.AddDispatcher<TestDbContext>(PipelineTestFeatures.Types, configure);
+        choose(services.AddDispatcher(features, configure), connectionString);
 
         var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         CreateDatabase(provider);

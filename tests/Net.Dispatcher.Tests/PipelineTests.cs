@@ -1,4 +1,3 @@
-using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Net.Dispatcher.Tests.TestInfrastructure;
 using static Net.Dispatcher.Tests.PipelineTestFeatures;
@@ -50,7 +49,7 @@ public sealed class PipelineTests
 
         var send = () => app.Dispatcher.SendAsync(new Echo.Request(""), CancellationToken);
 
-        (await send.Should().ThrowAsync<ValidationException>())
+        (await send.Should().ThrowAsync<InvalidRequestException>())
             .Which.Errors.Should().ContainSingle(error => error.PropertyName == nameof(Echo.Request.Text));
     }
 
@@ -132,7 +131,7 @@ public sealed class PipelineTests
 
         var result = await app.Dispatcher.ValidateAsync(new Echo.Request(""), CancellationToken);
 
-        result.IsValid.Should().BeFalse();
+        result.Should().ContainSingle(error => error.PropertyName == nameof(Echo.Request.Text));
     }
 
     [Fact]

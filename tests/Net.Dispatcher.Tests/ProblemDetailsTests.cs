@@ -1,7 +1,5 @@
 using System.Security.Claims;
 using System.Text.Json;
-using FluentValidation;
-using FluentValidation.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
@@ -14,9 +12,9 @@ namespace Net.Dispatcher.Tests;
 public sealed class ProblemDetailsTests
 {
     [Fact]
-    public async Task A_validation_exception_becomes_400_with_the_errors_per_field()
+    public async Task An_invalid_request_becomes_400_with_the_errors_per_field()
     {
-        var exception = new ValidationException([new ValidationFailure("Title", "Title is required."), new ValidationFailure("Title", "Title is too short.")]);
+        var exception = new InvalidRequestException([new ValidationError("Title", "Title is required."), new ValidationError("Title", "Title is too short.")]);
 
         var (handled, context) = await HandleAsync(exception, Users.Anonymous);
 

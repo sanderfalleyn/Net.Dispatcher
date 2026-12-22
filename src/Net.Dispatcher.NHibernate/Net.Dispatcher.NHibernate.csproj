@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Net.Dispatcher.NHibernate</PackageId>
+    <Description>Runs every Net.Dispatcher Command in a transaction of the NHibernate session that the Dispatcher flushes and commits; a Request that only reads never flushes.</Description>
+    <PackageTags>dispatcher;nhibernate;transaction;unit-of-work</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Net.Dispatcher/Net.Dispatcher.csproj" />
+    <PackageReference Include="NHibernate" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>

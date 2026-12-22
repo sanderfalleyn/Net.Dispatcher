@@ -1,4 +1,5 @@
 using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Net.Dispatcher.Tests.TestInfrastructure;
@@ -8,10 +9,7 @@ namespace Net.Dispatcher.Tests;
 /// <summary>The Features of the test app, written the way an app writes its own.</summary>
 public static class PipelineTestFeatures
 {
-    public static IEnumerable<Type> Types => Flatten(typeof(PipelineTestFeatures));
-
-    private static IEnumerable<Type> Flatten(Type type) =>
-        type.GetNestedTypes().SelectMany(nested => Flatten(nested).Prepend(nested));
+    public static IEnumerable<Type> Types => FeatureTypes.NestedIn(typeof(PipelineTestFeatures));
 
     /// <summary>Adds a Probe and leaves saving to the Dispatcher.</summary>
     public static class AddProbe
@@ -93,6 +91,42 @@ public static class PipelineTestFeatures
         {
             public Task<Response> HandleAsync(Request request, CancellationToken cancellationToken) =>
                 Task.FromResult(new Response(request.Text));
+        }
+    }
+
+    /// <summary>Has a validator of its own, without FluentValidation.</summary>
+    public static class CheckedByHand
+    {
+        [AllowAnonymous]
+        public sealed record Request(string Text) : IRequest<Response>;
+
+        public sealed record Response(string Text);
+
+        public sealed class Validator : IRequestValidator<Request>
+        {
+            public Task<IReadOnlyList<ValidationError>> ValidateAsync(Request request, CancellationToken cancellationToken) =>
+                Task.FromResult<IReadOnlyList<ValidationError>>(request.Text is "" ? [new ValidationError(nameof(Request.Text), "Text is required.")] : []);
+        }
+
+        public sealed class Handler : IRequestHandler<Request, Response>
+        {
+            public Task<Response> HandleAsync(Request request, CancellationToken cancellationToken) =>
+                Task.FromResult(new Response(request.Text));
+        }
+    }
+
+    /// <summary>Its Handler throws a FluentValidation ValidationException, as ValidateAndThrowAsync does.</summary>
+    public static class ThrowsValidationException
+    {
+        [AllowAnonymous]
+        public sealed record Request : IRequest<Response>;
+
+        public sealed record Response;
+
+        public sealed class Handler : IRequestHandler<Request, Response>
+        {
+            public Task<Response> HandleAsync(Request request, CancellationToken cancellationToken) =>
+                throw new ValidationException([new ValidationFailure("Text", "Checked in the Handler.")]);
         }
     }
 

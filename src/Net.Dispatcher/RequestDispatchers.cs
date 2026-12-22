@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using FluentValidation.Results;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,7 +25,7 @@ internal abstract class RequestDispatcher : IDispatcher
         return await runner.SendAsync(request, scope.Services, cancellationToken);
     }
 
-    public async Task<ValidationResult> ValidateAsync(object request, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ValidationError>> ValidateAsync(object request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 

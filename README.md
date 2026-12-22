@@ -4,40 +4,51 @@ A dispatcher for Blazor Server apps and Web APIs that put every use case in a Fe
 
 - runs every Request in the right DI scope: in Blazor Server a scope of its own, in a Web API the scope of the HTTP request;
 - checks the Request's `[Authorize]` or `[AllowAnonymous]`;
-- runs its FluentValidation Validators;
-- runs a Command in an EF Core transaction, saves and commits it; a Request that only reads gets a DbContext that does not track changes;
+- runs its validators, such as FluentValidation Validators;
+- runs a Command in a transaction of the database library you choose, saves and commits it: EF Core, Dapper or NHibernate;
 - logs the name and duration of every Request, never its contents.
 
 The app refuses to start when a Request has no Handler, more than one, or no authorization attribute.
 
-## Which DI scope
+## Packages
 
-**Blazor Server**, the default. A component lives in the scope of its circuit, which lasts as long as the user's connection: often hours. A scoped DbContext injected there is shared by every event handler on the page, is not thread-safe, and fills up with stale entities. The Dispatcher creates a scope for every `SendAsync`, resolves the Handler, the Validators and the DbContext in it, and disposes it afterwards. It copies the user from the circuit's `AuthenticationStateProvider` into `ICurrentUser` in that scope.
+`Net.Dispatcher` itself has no package dependencies. You choose a database library and a validation library by adding their packages:
 
-**A Web API**, with `UseRequestScope()`. The scope of an HTTP request already ends with the request, so the Dispatcher creates none: every Request runs in the scope of the HTTP request, and the Requests of one HTTP request share its DbContext. `ICurrentUser` is the user of `HttpContext.User`, or anonymous outside an HTTP request. The Dispatcher leaves that DbContext as it found it: a Request that only reads restores its tracking behaviour, and a failed Command forgets the changes that were rolled back. Send the Requests of one HTTP request one after another, not in parallel: a DbContext is not thread-safe.
+| Package | Adds | Depends on |
+|---|---|---|
+| `Net.Dispatcher` | The Dispatcher, the pipeline, authorization, Blazor forms and ProblemDetails | Nothing but ASP.NET Core |
+| `Net.Dispatcher.EntityFrameworkCore` | `WithEntityFrameworkCore<TDbContext>()` | EF Core 10 or later |
+| `Net.Dispatcher.Dapper` | `WithDapper(...)` and `DbSession`, for Dapper or plain ADO.NET | Nothing: not even Dapper |
+| `Net.Dispatcher.NHibernate` | `WithNHibernate()` | NHibernate 5.5.2 or later |
+| `Net.Dispatcher.FluentValidation` | `WithFluentValidation()` | FluentValidation 12 or later |
+
+Every package brings `Net.Dispatcher` with it. They all need .NET 10.
 
 ## Install
 
 ```shell
-dotnet add package Net.Dispatcher
+dotnet add package Net.Dispatcher.EntityFrameworkCore
+dotnet add package Net.Dispatcher.FluentValidation
 ```
-
-It needs .NET 10, EF Core 10 or later and FluentValidation 12 or later.
 
 ```csharp
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString));
 builder.Services.AddAuthorization();
-builder.Services.AddDispatcher<AppDbContext>(typeof(Program).Assembly);
+builder.Services.AddDispatcher(typeof(Program).Assembly)
+    .WithEntityFrameworkCore<AppDbContext>()
+    .WithFluentValidation();
 ```
 
-`AddDispatcher` registers every Handler and Validator in the assembly, and every class whose name ends in `Query`. `AppDbContext` is the DbContext in which a Command runs its transaction.
+`AddDispatcher` registers every Handler and every `IRequestValidator<TRequest>` in the assembly, and every class whose name ends in `Query`. It returns a builder on which you choose the [transactions](#transactions) and the [validation](#validation).
 
 For a Web API:
 
 ```csharp
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString));
 builder.Services.AddAuthorization();
-builder.Services.AddDispatcher<AppDbContext>(typeof(Program).Assembly, options => options.UseRequestScope());
+builder.Services.AddDispatcher(typeof(Program).Assembly, options => options.UseRequestScope())
+    .WithEntityFrameworkCore<AppDbContext>()
+    .WithFluentValidation();
 builder.Services.AddDispatcherProblemDetails();
 
 var app = builder.Build();
@@ -47,6 +58,103 @@ app.UseAuthorization();
 ```
 
 `AddDispatcherProblemDetails` turns rejected Requests into ProblemDetails responses: see [Rejected Requests](#rejected-requests).
+
+## Which DI scope
+
+**Blazor Server**, the default. A component lives in the scope of its circuit, which lasts as long as the user's connection: often hours. A scoped DbContext or connection injected there is shared by every event handler on the page, is not thread-safe, and fills up with stale state. The Dispatcher creates a scope for every `SendAsync`, resolves the Handler, the validators and the database objects in it, and disposes it afterwards. It copies the user from the circuit's `AuthenticationStateProvider` into `ICurrentUser` in that scope.
+
+**A Web API**, with `UseRequestScope()`. The scope of an HTTP request already ends with the request, so the Dispatcher creates none: every Request runs in the scope of the HTTP request, and the Requests of one HTTP request share its DbContext, connection or session. `ICurrentUser` is the user of `HttpContext.User`, or anonymous outside an HTTP request. Every transaction provider leaves the shared object as it found it after a Request. Send the Requests of one HTTP request one after another, not in parallel: none of these objects is thread-safe.
+
+## Transactions
+
+The Dispatcher runs a Command in a transaction: it begins one, runs the Handler, saves and commits. An exception rolls it back. A Request that only reads gets no transaction. Choose the library on the builder that `AddDispatcher` returns:
+
+| Provider | A Command | A Request that only reads | A Handler injects |
+|---|---|---|---|
+| `WithEntityFrameworkCore<AppDbContext>()` | Begins a transaction, calls `SaveChangesAsync` after the Handler, commits | Its DbContext does not track changes | `AppDbContext` |
+| `WithDapper(_ => new SqlConnection(connectionString))` | Opens the connection, begins a transaction, commits after the Handler | Gets the open connection, without a transaction | `DbSession` |
+| `WithNHibernate()` | Begins a transaction of the session, flushes it after the Handler, commits | Never flushes | `ISession` |
+| None | No transaction: what a Handler saves stays saved when it fails afterwards | Nothing changes | |
+
+### EF Core
+
+```shell
+dotnet add package Net.Dispatcher.EntityFrameworkCore
+```
+
+```csharp
+builder.Services.AddDispatcher(typeof(Program).Assembly)
+    .WithEntityFrameworkCore<AppDbContext>();
+```
+
+Register the DbContext as a scoped service, as `AddDbContext` does. A Handler may call `SaveChangesAsync` itself when it needs a generated id; that stays inside the transaction. When a Command fails, the DbContext forgets its changes, so a later Command on the same DbContext cannot save them.
+
+### Dapper
+
+```shell
+dotnet add package Net.Dispatcher.Dapper
+```
+
+```csharp
+builder.Services.AddDispatcher(typeof(Program).Assembly)
+    .WithDapper(_ => new SqlConnection(connectionString));
+```
+
+Every scope gets a `DbSession` with a connection of its own; the Dispatcher opens it, and the scope disposes it. A Handler injects the `DbSession` and passes its `Transaction` to every call:
+
+```csharp
+public sealed class Handler(DbSession session) : ICommandHandler<Command>
+{
+    public async Task HandleAsync(Command command, CancellationToken cancellationToken) =>
+        await session.Connection.ExecuteAsync(
+            new CommandDefinition("INSERT INTO Todos (Title) VALUES (@Title)", new { command.Title }, session.Transaction, cancellationToken: cancellationToken));
+}
+```
+
+`Transaction` is null in a Request that only reads. The package works with any ADO.NET `DbConnection`, with Dapper or without it, and does not depend on Dapper.
+
+### NHibernate
+
+```shell
+dotnet add package Net.Dispatcher.NHibernate
+```
+
+```csharp
+builder.Services.AddSingleton(sessionFactory);
+builder.Services.AddScoped(provider => provider.GetRequiredService<ISessionFactory>().OpenSession());
+builder.Services.AddDispatcher(typeof(Program).Assembly)
+    .WithNHibernate();
+```
+
+Register the `ISession` as a scoped service yourself, as above. A Handler injects it. A Request that only reads runs with `FlushMode.Manual`, and the session gets its flush mode back afterwards. When a Command fails, the Dispatcher clears the session, so a later Command on the same session cannot flush the changes that were rolled back.
+
+### A provider of your own
+
+Implement `ITransactionProvider` and choose it with `WithTransactions<TProvider>()`. The Dispatcher resolves it from the Request's scope:
+
+```csharp
+builder.Services.AddDispatcher(typeof(Program).Assembly)
+    .WithTransactions<MyTransactions>();
+```
+
+One app chooses one provider; a second one stops the app at startup.
+
+## Validation
+
+**FluentValidation**, with `WithFluentValidation()` from `Net.Dispatcher.FluentValidation`. It registers every FluentValidation Validator in the assembly, such as the Validator nested in a Feature, and runs the Validators of a Request before its Handler. A `ValidationException` that a Handler throws, for instance from `ValidateAndThrowAsync`, is rejected the same way.
+
+**A validator of your own** implements `IRequestValidator<TRequest>`. `AddDispatcher` registers it; it needs no other package:
+
+```csharp
+public sealed class Validator : IRequestValidator<Command>
+{
+    public Task<IReadOnlyList<ValidationError>> ValidateAsync(Command command, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ValidationError>>(
+            command.Title is "" ? [new ValidationError(nameof(Command.Title), "Enter a title.")] : []);
+}
+```
+
+Without either, no Request is validated. The Dispatcher runs every validator of a Request, and rejects it with an `InvalidRequestException` that holds the errors of all of them.
 
 ## A Feature
 
@@ -84,7 +192,7 @@ public static class CreateTodo
 
 | Request | Handler | Transaction |
 |---|---|---|
-| `IRequest<TResponse>`: only reads | `IRequestHandler<TRequest, TResponse>` | None; the DbContext does not track changes |
+| `IRequest<TResponse>`: only reads | `IRequestHandler<TRequest, TResponse>` | None |
 | `ICommand<TResponse>`: changes state, gives something back | `ICommandHandler<TCommand, TResponse>` | Yes |
 | `ICommand`: changes state, gives nothing back | `ICommandHandler<TCommand>` | Yes |
 
@@ -113,14 +221,14 @@ The Request's `[Authorize]` is what protects it, so the endpoint needs no author
 ## Rules
 
 - **Every Request states its authorization.** A Request without `[Authorize]` or `[AllowAnonymous]` stops the app at startup. A missing attribute never quietly means "allowed".
-- **A Handler or Validator never sends another Request.** The Dispatcher throws when it does. Share logic through a Query, an entity method or a service, not through another Feature.
-- **A Handler does not commit.** It may call `SaveChangesAsync` when it needs a generated value; that stays inside the transaction, and an exception afterwards still rolls everything back.
+- **A Handler or validator never sends another Request.** The Dispatcher throws when it does. Share logic through a Query, an entity method or a service, not through another Feature.
+- **A Handler does not commit.** It may save when it needs a generated value; that stays inside the transaction, and an exception afterwards still rolls everything back.
 
 ## Rejected Requests
 
 | Exception | Thrown when |
 |---|---|
-| `FluentValidation.ValidationException` | A Validator rejects the Request |
+| `InvalidRequestException` | A validator rejects the Request; `Errors` holds a `ValidationError` per problem |
 | `ForbiddenException` | The current user may not send it |
 | `NotFoundException` | A Handler throws it when what the Request refers to does not exist |
 
@@ -128,7 +236,7 @@ In a Web API, `AddDispatcherProblemDetails` with `app.UseExceptionHandler()` tur
 
 | Exception | Response |
 |---|---|
-| `ValidationException` | 400, with the errors per field in `errors` |
+| `InvalidRequestException` | 400, with the errors per field in `errors` |
 | `ForbiddenException` | 401 for an anonymous user, 403 otherwise; the response does not name the Request |
 | `NotFoundException` | 404, with the exception's message in `detail` |
 | Any other | 500, from the exception middleware |
@@ -146,7 +254,7 @@ In a Web API, `AddDispatcherProblemDetails` does this for the exception middlewa
 
 ## Forms
 
-For Blazor. `DispatcherValidation` shows the Validator's errors on the fields of an `EditForm` whose model is the Request. It validates a field when it changes, through `IDispatcher.ValidateAsync`, and puts the errors of a rejected submit on the fields.
+For Blazor. `DispatcherValidation` shows the validators' errors on the fields of an `EditForm` whose model is the Request. It validates a field when it changes, through `IDispatcher.ValidateAsync`, and puts the errors of a rejected submit on the fields.
 
 ```razor
 @using Net.Dispatcher.Forms
@@ -178,8 +286,8 @@ Every Request runs through these steps, outermost first:
 
 1. **Logging**: name, duration and outcome.
 2. **Authorization**: `[Authorize]` policies and roles, or `[AllowAnonymous]`.
-3. **Validation**: every `IValidator<TRequest>`.
-4. **Transaction**: for a Command, begin, save and commit.
+3. **Validation**: every `IRequestValidator<TRequest>`, FluentValidation Validators included.
+4. **Transaction**: for a Command, through the provider you chose.
 5. Your own steps, in the order you add them.
 
 A step of your own implements `IPipelineStep<TRequest, TResponse>` as an open generic class:
@@ -198,10 +306,19 @@ public sealed class AuditStep<TRequest, TResponse>(ICurrentUser user, ILogger<Au
 ```
 
 ```csharp
-builder.Services.AddDispatcher<AppDbContext>(typeof(Program).Assembly, options => options.AddStep(typeof(AuditStep<,>)));
+builder.Services.AddDispatcher(typeof(Program).Assembly, options => options.AddStep(typeof(AuditStep<,>)))
+    .WithEntityFrameworkCore<AppDbContext>();
 ```
 
 It runs after authorization and validation, and inside the transaction of a Command.
+
+## Upgrading from 0.1
+
+0.3 moved EF Core and FluentValidation out of `Net.Dispatcher`:
+
+1. Add `Net.Dispatcher.EntityFrameworkCore` and `Net.Dispatcher.FluentValidation`.
+2. Replace `AddDispatcher<AppDbContext>(assembly)` with `AddDispatcher(assembly).WithEntityFrameworkCore<AppDbContext>().WithFluentValidation()`.
+3. Catch `InvalidRequestException` where you caught `FluentValidation.ValidationException`. `IDispatcher.ValidateAsync` returns its list of `ValidationError` instead of a `ValidationResult`.
 
 ## License
 

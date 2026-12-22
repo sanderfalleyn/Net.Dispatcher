@@ -7,20 +7,29 @@ dotnet build
 dotnet test
 ```
 
-The tests send Requests through the real Dispatcher, against an in-memory SQLite database per test. They need no database server.
+The tests send Requests through the real Dispatcher, against an in-memory SQLite database per test, with EF Core, Dapper and NHibernate. They need no database server.
 
 ## Layout
 
 ```
-src/Net.Dispatcher/                    the package
-  Steps/                               the built-in Pipeline steps
-  Forms/                               DispatcherValidation, for EditForm
-  PublicAPI.Shipped.txt                the public API of the released versions
-  PublicAPI.Unshipped.txt              public API added since the last release
-tests/Net.Dispatcher.Tests/            pipeline, startup check and analyzer tests
-build/Net.Dispatcher.Analyzers/        CG0001 and CG0002, the rules .editorconfig cannot express
-.github/workflows/ci.yml               build, test, pack; a v* tag publishes to nuget.org
+src/Directory.Build.props                  what every package shares: licence, Source Link, XML docs, public API analyzer
+src/Net.Dispatcher/                        the core package, without package dependencies
+  Steps/                                   the built-in Pipeline steps
+  Forms/                                   DispatcherValidation, for EditForm
+  Http/                                    the ProblemDetails exception handler
+src/Net.Dispatcher.EntityFrameworkCore/    WithEntityFrameworkCore
+src/Net.Dispatcher.Dapper/                 WithDapper and DbSession
+src/Net.Dispatcher.NHibernate/             WithNHibernate
+src/Net.Dispatcher.FluentValidation/       WithFluentValidation
+  README.md                                each package's readme on nuget.org; the core's is the README of the repository
+  PublicAPI.Shipped.txt                    each package's public API of the released versions
+  PublicAPI.Unshipped.txt                  public API changed since the last release
+tests/Net.Dispatcher.Tests/                tests of every package, and of the analyzers
+build/Net.Dispatcher.Analyzers/            CG0001 and CG0002, the rules .editorconfig cannot express
+.github/workflows/ci.yml                   build, test, pack; a v* tag publishes every package to nuget.org
 ```
+
+`Net.Dispatcher` stays free of package dependencies: a database or validation library goes into a package of its own, which plugs into the `DispatcherBuilder` that `AddDispatcher` returns. Every package has the same version.
 
 ## Coding rules
 
@@ -42,11 +51,11 @@ If Windows blocks unsigned analyzer DLLs (Smart App Control), the compiler skips
 
 ## Release
 
-Once, on nuget.org: add a Trusted Publishing policy for this GitHub repository and the workflow file `ci.yml`. In the repository's settings, add the secret `NUGET_USER` with the nuget.org user name (not the e-mail address) that owns the policy.
+Once, on nuget.org: add a Trusted Publishing policy for this GitHub repository and the workflow file `ci.yml`, for the packages `Net.Dispatcher*`. In the repository's settings, add the secret `NUGET_USER` with the nuget.org user name (not the e-mail address) that owns the policy.
 
 For every release:
 
-1. Move the lines of `PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt`, below its first line, and commit.
+1. In every package, move the lines of `PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt`, below its first line. A line that starts with `*REMOVED*` instead deletes the line after that prefix from `PublicAPI.Shipped.txt`. Commit.
 2. Tag that commit with the version of `VersionPrefix` and push the tag:
 
    ```shell
@@ -54,4 +63,4 @@ For every release:
    git push origin v0.1.0
    ```
 
-The workflow builds and tests the tag, packs it as that version, and pushes the package and its symbols to nuget.org. Afterwards, set `VersionPrefix` in `Directory.Build.props` to the next version.
+The workflow builds and tests the tag, packs every package as that version, and pushes the packages and their symbols to nuget.org. Afterwards, set `VersionPrefix` in `Directory.Build.props` to the next version.

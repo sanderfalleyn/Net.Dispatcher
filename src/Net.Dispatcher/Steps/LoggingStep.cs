@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using FluentValidation;
 using Microsoft.Extensions.Logging;
 
 namespace Net.Dispatcher.Steps;
@@ -19,7 +18,7 @@ internal sealed class LoggingStep<TRequest, TResponse>(ILogger<IDispatcher> logg
             DispatcherLog.Handled(logger, requestName, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             return response;
         }
-        catch (Exception exception) when (exception is ValidationException or ForbiddenException or NotFoundException)
+        catch (Exception exception) when (exception is InvalidRequestException or ForbiddenException or NotFoundException)
         {
             DispatcherLog.Rejected(logger, requestName, exception.GetType().Name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             throw;

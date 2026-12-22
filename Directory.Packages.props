@@ -10,9 +10,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Dependencies of the package: the lowest versions it works with, so an app can use any later one. -->
+    <!-- Dependencies of the packages: the lowest versions they work with, so an app can use any later one. NHibernate 5.5.2 is the first 5.5 without a known vulnerability. -->
     <PackageVersion Include="FluentValidation" Version="12.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.0" />
+    <PackageVersion Include="NHibernate" Version="5.5.2" />
   </ItemGroup>
 
   <ItemGroup>
@@ -21,6 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageVersion Include="Dapper" Version="2.1.100" />
     <PackageVersion Include="FreeAssertions" Version="7.1.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />

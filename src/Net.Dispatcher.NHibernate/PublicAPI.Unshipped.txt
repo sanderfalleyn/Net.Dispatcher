@@ -1,0 +1,3 @@
+#nullable enable
+Net.Dispatcher.NHibernateDispatcherBuilderExtensions
+static Net.Dispatcher.NHibernateDispatcherBuilderExtensions.WithNHibernate(this Net.Dispatcher.DispatcherBuilder! builder) -> Net.Dispatcher.DispatcherBuilder!
