@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/build/">
+    <Project Path="build/Net.Dispatcher.Analyzers/Net.Dispatcher.Analyzers.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Net.Dispatcher/Net.Dispatcher.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Net.Dispatcher.Tests/Net.Dispatcher.Tests.csproj" />
+  </Folder>
+</Solution>

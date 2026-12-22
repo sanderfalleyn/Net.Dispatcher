@@ -1,0 +1,44 @@
+#nullable enable
+Net.Dispatcher.DispatcherOptions
+Net.Dispatcher.DispatcherOptions.AddStep(System.Type! stepType) -> Net.Dispatcher.DispatcherOptions!
+Net.Dispatcher.DispatcherOptions.DispatcherOptions() -> void
+Net.Dispatcher.DispatcherServiceCollectionExtensions
+Net.Dispatcher.ForbiddenException
+Net.Dispatcher.ForbiddenException.ForbiddenException(System.Type! requestType) -> void
+Net.Dispatcher.Forms.DispatcherValidation
+Net.Dispatcher.Forms.DispatcherValidation.DispatcherValidation(Net.Dispatcher.IDispatcher! dispatcher) -> void
+Net.Dispatcher.Forms.DispatcherValidation.Dispose() -> void
+Net.Dispatcher.Forms.DispatcherValidation.SubmitAsync(System.Func<System.Threading.Tasks.Task!>! send) -> System.Threading.Tasks.Task<bool>!
+Net.Dispatcher.Forms.DispatcherValidation.SubmitAsync<TResponse>(System.Func<System.Threading.Tasks.Task<TResponse!>!>! send) -> System.Threading.Tasks.Task<TResponse?>!
+Net.Dispatcher.ICommand
+Net.Dispatcher.ICommand<TResponse>
+Net.Dispatcher.ICommandHandler<TCommand, TResponse>
+Net.Dispatcher.ICommandHandler<TCommand, TResponse>.HandleAsync(TCommand command, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
+Net.Dispatcher.ICommandHandler<TCommand>
+Net.Dispatcher.ICommandHandler<TCommand>.HandleAsync(TCommand command, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Net.Dispatcher.ICurrentUser
+Net.Dispatcher.ICurrentUser.Id.get -> string?
+Net.Dispatcher.ICurrentUser.IsAuthenticated.get -> bool
+Net.Dispatcher.ICurrentUser.Principal.get -> System.Security.Claims.ClaimsPrincipal!
+Net.Dispatcher.IDispatcher
+Net.Dispatcher.IDispatcher.SendAsync(Net.Dispatcher.ICommand! command, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Net.Dispatcher.IDispatcher.SendAsync<TResponse>(Net.Dispatcher.IRequest<TResponse>! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TResponse>!
+Net.Dispatcher.IDispatcher.ValidateAsync(object! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<FluentValidation.Results.ValidationResult!>!
+Net.Dispatcher.IPipelineStep<TRequest, TResponse>
+Net.Dispatcher.IPipelineStep<TRequest, TResponse>.HandleAsync(TRequest request, System.Func<System.Threading.Tasks.Task<TResponse>!>! next, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
+Net.Dispatcher.IRequest<TResponse>
+Net.Dispatcher.IRequestHandler<TRequest, TResponse>
+Net.Dispatcher.IRequestHandler<TRequest, TResponse>.HandleAsync(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
+Net.Dispatcher.LoggedExceptions
+Net.Dispatcher.NoResponse
+Net.Dispatcher.NoResponse.Equals(Net.Dispatcher.NoResponse other) -> bool
+Net.Dispatcher.NoResponse.NoResponse() -> void
+Net.Dispatcher.NotFoundException
+Net.Dispatcher.NotFoundException.NotFoundException(string! entity, object! key) -> void
+override Net.Dispatcher.NoResponse.GetHashCode() -> int
+static Net.Dispatcher.DispatcherServiceCollectionExtensions.AddDispatcher<TDbContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Reflection.Assembly! assembly, System.Action<Net.Dispatcher.DispatcherOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Net.Dispatcher.LoggedExceptions.Contains(System.Exception! exception) -> bool
+static Net.Dispatcher.NoResponse.operator !=(Net.Dispatcher.NoResponse left, Net.Dispatcher.NoResponse right) -> bool
+static Net.Dispatcher.NoResponse.operator ==(Net.Dispatcher.NoResponse left, Net.Dispatcher.NoResponse right) -> bool
+~override Net.Dispatcher.NoResponse.Equals(object obj) -> bool
+~override Net.Dispatcher.NoResponse.ToString() -> string

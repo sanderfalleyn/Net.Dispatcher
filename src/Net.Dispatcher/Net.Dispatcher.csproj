@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Net.Dispatcher</PackageId>
+    <Description>A dispatcher for Blazor Server. Every Request gets its own DI scope, is authorized and validated with FluentValidation, and a Command runs in an EF Core transaction. The app refuses to start when a Request has no Handler or no authorization attribute.</Description>
+    <PackageTags>blazor;blazor-server;dispatcher;mediator;cqrs;vertical-slice;fluentvalidation;efcore</PackageTags>
+    <Authors>Net.Dispatcher contributors</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+
+    <!-- The repository URL comes from the git remote; Source Link lets a debugger step into these sources. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+
+    <!-- IntelliSense in the app shows the XML comments; a public member without one breaks the build. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- AuthenticationStateProvider, the authorization services and ComponentBase. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Net.Dispatcher.Tests" />
+  </ItemGroup>
+
+</Project>
