@@ -1,8 +1,10 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using FluentValidation;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Net.Dispatcher.Http;
 using Net.Dispatcher.Steps;
 
 namespace Net.Dispatcher;
@@ -28,7 +30,7 @@ public static class DispatcherServiceCollectionExtensions
     /// </typeparam>
     /// <param name="services">The app's services.</param>
     /// <param name="assembly">The assembly that holds the Features.</param>
-    /// <param name="configure">Adds your own Pipeline steps.</param>
+    /// <param name="configure">Adds your own Pipeline steps, or switches to the scope of the HTTP request for a Web API.</param>
     /// <returns><paramref name="services"/>.</returns>
     /// <exception cref="InvalidOperationException">A Request breaks the rules above; the message lists every problem.</exception>
     public static IServiceCollection AddDispatcher<TDbContext>(this IServiceCollection services, Assembly assembly, Action<DispatcherOptions>? configure = null)
@@ -68,7 +70,16 @@ public static class DispatcherServiceCollectionExtensions
             }
         }
 
-        services.AddScoped<IDispatcher, RequestDispatcher>();
+        if (options.UsesRequestScope)
+        {
+            services.AddHttpContextAccessor();
+            services.AddScoped<IDispatcher, HttpRequestDispatcher>();
+        }
+        else
+        {
+            services.AddScoped<IDispatcher, CircuitDispatcher>();
+        }
+
         services.AddScoped<CurrentUser>();
         services.AddScoped<ICurrentUser>(provider => provider.GetRequiredService<CurrentUser>());
         services.AddScoped<RequestAuthorizer>();
@@ -84,6 +95,25 @@ public static class DispatcherServiceCollectionExtensions
             services.AddScoped(typeof(IPipelineStep<,>), step);
         }
 
+        return services;
+    }
+
+    /// <summary>
+    /// For a Web API: turns the exceptions of a rejected Request into ProblemDetails responses. Call
+    /// <c>app.UseExceptionHandler()</c> as well. A <see cref="ValidationException"/> becomes 400 with the errors per field,
+    /// a <see cref="ForbiddenException"/> 401 for an anonymous user and 403 otherwise, a <see cref="NotFoundException"/> 404.
+    /// Any other exception goes on to the next exception handler, and becomes a 500 unless one handles it.
+    /// The exception middleware does not log a failure again that the Dispatcher has already logged.
+    /// </summary>
+    /// <param name="services">The app's services.</param>
+    /// <returns><paramref name="services"/>.</returns>
+    public static IServiceCollection AddDispatcherProblemDetails(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddProblemDetails();
+        services.AddExceptionHandler<DispatcherExceptionHandler>();
+        services.Configure<ExceptionHandlerOptions>(options => options.SuppressDiagnosticsCallback ??= DispatcherExceptionHandler.SuppressDiagnostics);
         return services;
     }
 

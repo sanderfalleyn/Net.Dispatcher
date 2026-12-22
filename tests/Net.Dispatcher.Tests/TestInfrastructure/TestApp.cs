@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,13 +10,14 @@ namespace Net.Dispatcher.Tests.TestInfrastructure;
 
 /// <summary>
 /// An app with the pipeline test Features and its own in-memory SQLite database. The outer scope plays the part
-/// of a Blazor circuit, so every Request goes through the Dispatcher exactly as it does from a page.
+/// of a Blazor circuit, or of the HTTP request with <see cref="DispatcherOptions.UseRequestScope"/>, so every
+/// Request goes through the Dispatcher exactly as it does from a page or an endpoint.
 /// </summary>
 public sealed class TestApp(ServiceProvider provider, SqliteConnection keepAlive) : IAsyncDisposable
 {
-    private readonly AsyncServiceScope circuit = provider.CreateAsyncScope();
+    private readonly AsyncServiceScope outerScope = provider.CreateAsyncScope();
 
-    public IDispatcher Dispatcher => circuit.ServiceProvider.GetRequiredService<IDispatcher>();
+    public IDispatcher Dispatcher => outerScope.ServiceProvider.GetRequiredService<IDispatcher>();
 
     public static TestApp Create(ClaimsPrincipal? user = null, Action<DispatcherOptions>? configure = null)
     {
@@ -33,10 +35,18 @@ public sealed class TestApp(ServiceProvider provider, SqliteConnection keepAlive
         services.AddAuthorizationCore(options => options.AddPolicy(Users.AdminPolicy, policy => policy.RequireRole(Users.AdminRole)));
         services.AddScoped(_ => authenticationStateProvider);
         services.AddDbContext<TestDbContext>(options => options.UseSqlite(connectionString));
+        services.AddScoped<ScopeMarker>();
         services.AddDispatcher<TestDbContext>(PipelineTestFeatures.Types, configure);
 
         var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         CreateDatabase(provider);
+
+        // With UseRequestScope the Dispatcher takes the user from the HTTP request; this one flows into the test's awaits.
+        if (provider.GetService<IHttpContextAccessor>() is { } httpContextAccessor)
+        {
+            httpContextAccessor.HttpContext = new DefaultHttpContext { User = user ?? Users.Anonymous };
+        }
+
         return new TestApp(provider, keepAlive);
     }
 
@@ -49,7 +59,7 @@ public sealed class TestApp(ServiceProvider provider, SqliteConnection keepAlive
 
     public async ValueTask DisposeAsync()
     {
-        await circuit.DisposeAsync();
+        await outerScope.DisposeAsync();
         await provider.DisposeAsync();
         await keepAlive.DisposeAsync();
     }

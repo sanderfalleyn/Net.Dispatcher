@@ -46,6 +46,37 @@ public static class PipelineTestFeatures
         }
     }
 
+    /// <summary>Adds a Probe and fails before anything is saved, so the Probe is left in the DbContext.</summary>
+    public static class AddProbeThenFail
+    {
+        [AllowAnonymous]
+        public sealed record Command(Guid Id) : ICommand;
+
+        public sealed class Handler(TestDbContext db) : ICommandHandler<Command>
+        {
+            public Task HandleAsync(Command command, CancellationToken cancellationToken)
+            {
+                db.Probes.Add(new Probe(command.Id));
+                throw new InvalidOperationException("The Handler failed after adding a Probe.");
+            }
+        }
+    }
+
+    /// <summary>Gives back the id of the DI scope its Handler runs in.</summary>
+    public static class ScopeId
+    {
+        [AllowAnonymous]
+        public sealed record Request : IRequest<Response>;
+
+        public sealed record Response(Guid Id);
+
+        public sealed class Handler(ScopeMarker scope) : IRequestHandler<Request, Response>
+        {
+            public Task<Response> HandleAsync(Request request, CancellationToken cancellationToken) =>
+                Task.FromResult(new Response(scope.Id));
+        }
+    }
+
     public static class Echo
     {
         [AllowAnonymous]

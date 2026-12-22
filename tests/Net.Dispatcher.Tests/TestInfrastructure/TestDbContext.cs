@@ -9,3 +9,9 @@ public sealed class TestDbContext(DbContextOptions<TestDbContext> options) : DbC
 }
 
 public sealed record Probe(Guid Id);
+
+/// <summary>A scoped service with an id of its own, to tell DI scopes apart.</summary>
+public sealed class ScopeMarker
+{
+    public Guid Id { get; } = Guid.NewGuid();
+}

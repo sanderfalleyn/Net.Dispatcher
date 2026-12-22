@@ -7,6 +7,20 @@ public sealed class DispatcherOptions
 
     internal IReadOnlyList<Type> Steps => steps;
 
+    internal bool UsesRequestScope { get; private set; }
+
+    /// <summary>
+    /// For a Web API: every Request runs in the scope of the HTTP request that sends it, as the user of
+    /// <c>HttpContext.User</c>, so the Requests of one HTTP request share its DbContext. Without this option every
+    /// Request gets a scope of its own and the user of the Blazor circuit, which Blazor Server needs.
+    /// </summary>
+    /// <returns>These options.</returns>
+    public DispatcherOptions UseRequestScope()
+    {
+        UsesRequestScope = true;
+        return this;
+    }
+
     /// <summary>
     /// Adds your own Pipeline step: an open generic class, such as <c>typeof(AuditStep&lt;,&gt;)</c>, that implements
     /// <see cref="IPipelineStep{TRequest, TResponse}"/>. Your steps run after the built-in ones, in the order you add them:
