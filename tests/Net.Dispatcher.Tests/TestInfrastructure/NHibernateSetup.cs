@@ -30,6 +30,9 @@ public static class NHibernateSetup
             database.Dialect<SQLiteDialect>();
             database.Driver<MicrosoftDataSqliteDriver>();
             database.ConnectionString = connectionString;
+
+            // By default NHibernate reads the reserved words from GetSchema("DataTypes"), which Microsoft.Data.Sqlite does not have.
+            database.KeywordsAutoImport = Hbm2DDLKeyWords.None;
         });
         configuration.AddMapping(mapper.CompileMappingForAllExplicitlyAddedEntities());
         return configuration.BuildSessionFactory();
