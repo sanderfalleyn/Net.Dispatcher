@@ -2,6 +2,7 @@
 Net.Dispatcher.DispatcherOptions
 Net.Dispatcher.DispatcherOptions.AddStep(System.Type! stepType) -> Net.Dispatcher.DispatcherOptions!
 Net.Dispatcher.DispatcherOptions.DispatcherOptions() -> void
+Net.Dispatcher.DispatcherOptions.UseRequestScope() -> Net.Dispatcher.DispatcherOptions!
 Net.Dispatcher.DispatcherServiceCollectionExtensions
 Net.Dispatcher.ForbiddenException
 Net.Dispatcher.ForbiddenException.ForbiddenException(System.Type! requestType) -> void
@@ -37,6 +38,7 @@ Net.Dispatcher.NotFoundException
 Net.Dispatcher.NotFoundException.NotFoundException(string! entity, object! key) -> void
 override Net.Dispatcher.NoResponse.GetHashCode() -> int
 static Net.Dispatcher.DispatcherServiceCollectionExtensions.AddDispatcher<TDbContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Reflection.Assembly! assembly, System.Action<Net.Dispatcher.DispatcherOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Net.Dispatcher.DispatcherServiceCollectionExtensions.AddDispatcherProblemDetails(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Net.Dispatcher.LoggedExceptions.Contains(System.Exception! exception) -> bool
 static Net.Dispatcher.NoResponse.operator !=(Net.Dispatcher.NoResponse left, Net.Dispatcher.NoResponse right) -> bool
 static Net.Dispatcher.NoResponse.operator ==(Net.Dispatcher.NoResponse left, Net.Dispatcher.NoResponse right) -> bool
