@@ -34,7 +34,14 @@ jobs:
         run: dotnet build Net.Dispatcher.slnx --configuration Release $VERSION_ARGS
 
       - name: Test
-        run: dotnet test --solution Net.Dispatcher.slnx --configuration Release --no-build
+        run: |
+          set -o pipefail
+          dotnet test --solution Net.Dispatcher.slnx --configuration Release --no-build 2>&1 | tee test-output.txt
+
+      # Only a signed-in user sees the log of a run, but anyone sees its annotations: one per failed test.
+      - name: Annotate failed tests
+        if: failure()
+        run: bash .github/scripts/annotate-failed-tests.sh test-output.txt
 
       - name: Pack
         # Every packable project: the packages under src/.

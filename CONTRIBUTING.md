@@ -27,6 +27,7 @@ src/Net.Dispatcher.FluentValidation/       WithFluentValidation
 tests/Net.Dispatcher.Tests/                tests of every package, and of the analyzers
 build/Net.Dispatcher.Analyzers/            CG0001 and CG0002, the rules .editorconfig cannot express
 .github/workflows/ci.yml                   build, test, pack; a v* tag publishes every package to nuget.org
+.github/scripts/annotate-failed-tests.sh   shows every failed test of a run as an annotation, which needs no sign-in
 ```
 
 `Net.Dispatcher` stays free of package dependencies: a database or validation library goes into a package of its own, which plugs into the `DispatcherBuilder` that `AddDispatcher` returns. Every package has the same version.
