@@ -1,1 +1,34 @@
 #nullable enable
+Net.Dispatcher.DispatcherHealthChecksBuilderExtensions
+Net.Dispatcher.IGivenUpEvents
+Net.Dispatcher.IGivenUpEvents.ListAsync(int count = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Net.Dispatcher.OutboxMessage!>!>!
+Net.Dispatcher.IGivenUpEvents.RemoveAsync(System.Guid id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Net.Dispatcher.IGivenUpEvents.RetryAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Net.Dispatcher.IGivenUpEvents.RetryAsync(System.Guid id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Net.Dispatcher.IOutbox.GetGivenUpAsync(int count, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Net.Dispatcher.OutboxMessage!>!>!
+Net.Dispatcher.IOutbox.GetStatusAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Net.Dispatcher.OutboxStatus!>!
+Net.Dispatcher.IOutbox.RemoveGivenUpAsync(System.Guid id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+Net.Dispatcher.IOutbox.RetryGivenUpAsync(System.Guid? id, System.DateTime nextAttemptAt, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+Net.Dispatcher.OutboxHealthOptions
+Net.Dispatcher.OutboxHealthOptions.MaxDelay.get -> System.TimeSpan
+Net.Dispatcher.OutboxHealthOptions.MaxDelay.set -> void
+Net.Dispatcher.OutboxHealthOptions.MaxGivenUp.get -> int
+Net.Dispatcher.OutboxHealthOptions.MaxGivenUp.set -> void
+Net.Dispatcher.OutboxHealthOptions.OutboxHealthOptions() -> void
+Net.Dispatcher.OutboxStatus
+Net.Dispatcher.OutboxStatus.<Clone>$() -> Net.Dispatcher.OutboxStatus!
+Net.Dispatcher.OutboxStatus.Deconstruct(out int Waiting, out System.DateTime? NextAttemptAt, out int GivenUp) -> void
+Net.Dispatcher.OutboxStatus.Equals(Net.Dispatcher.OutboxStatus? other) -> bool
+Net.Dispatcher.OutboxStatus.GivenUp.get -> int
+Net.Dispatcher.OutboxStatus.GivenUp.init -> void
+Net.Dispatcher.OutboxStatus.NextAttemptAt.get -> System.DateTime?
+Net.Dispatcher.OutboxStatus.NextAttemptAt.init -> void
+Net.Dispatcher.OutboxStatus.OutboxStatus(int Waiting, System.DateTime? NextAttemptAt, int GivenUp) -> void
+Net.Dispatcher.OutboxStatus.Waiting.get -> int
+Net.Dispatcher.OutboxStatus.Waiting.init -> void
+override Net.Dispatcher.OutboxStatus.Equals(object? obj) -> bool
+override Net.Dispatcher.OutboxStatus.GetHashCode() -> int
+override Net.Dispatcher.OutboxStatus.ToString() -> string!
+static Net.Dispatcher.DispatcherHealthChecksBuilderExtensions.AddDispatcherOutbox(this Microsoft.Extensions.DependencyInjection.IHealthChecksBuilder! builder, System.Action<Net.Dispatcher.OutboxHealthOptions!>? configure = null, string! name = "dispatcher-outbox", Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus failureStatus = Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Degraded, System.Collections.Generic.IEnumerable<string!>? tags = null) -> Microsoft.Extensions.DependencyInjection.IHealthChecksBuilder!
+static Net.Dispatcher.OutboxStatus.operator !=(Net.Dispatcher.OutboxStatus? left, Net.Dispatcher.OutboxStatus? right) -> bool
+static Net.Dispatcher.OutboxStatus.operator ==(Net.Dispatcher.OutboxStatus? left, Net.Dispatcher.OutboxStatus? right) -> bool

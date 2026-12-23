@@ -16,4 +16,12 @@ internal sealed class NoOutbox : IOutbox
     public Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken) => throw new InvalidOperationException(Problem);
 
     public Task FailAsync(Guid id, string error, DateTime? nextAttemptAt, CancellationToken cancellationToken) => throw new InvalidOperationException(Problem);
+
+    public Task<OutboxStatus> GetStatusAsync(CancellationToken cancellationToken) => throw new InvalidOperationException(Problem);
+
+    public Task<IReadOnlyList<OutboxMessage>> GetGivenUpAsync(int count, CancellationToken cancellationToken) => throw new InvalidOperationException(Problem);
+
+    public Task<int> RetryGivenUpAsync(Guid? id, DateTime nextAttemptAt, CancellationToken cancellationToken) => throw new InvalidOperationException(Problem);
+
+    public Task<bool> RemoveGivenUpAsync(Guid id, CancellationToken cancellationToken) => throw new InvalidOperationException(Problem);
 }

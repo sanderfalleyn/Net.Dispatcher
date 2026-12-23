@@ -84,4 +84,40 @@ internal sealed class EntityFrameworkCoreOutbox<TDbContext>(TDbContext db) : IOu
     public Task FailAsync(Guid id, string error, DateTime? nextAttemptAt, CancellationToken cancellationToken) =>
         Messages.Where(message => message.Id == id)
             .ExecuteUpdateAsync(row => row.SetProperty(column => column.Error, error).SetProperty(column => column.NextAttemptAt, nextAttemptAt), cancellationToken);
+
+    public async Task<OutboxStatus> GetStatusAsync(CancellationToken cancellationToken)
+    {
+        var waiting = await Messages.CountAsync(message => message.NextAttemptAt != null, cancellationToken);
+        var givenUp = await Messages.CountAsync(message => message.NextAttemptAt == null, cancellationToken);
+        var next = await Messages
+            .Where(message => message.NextAttemptAt != null)
+            .OrderBy(message => message.NextAttemptAt)
+            .Select(message => message.NextAttemptAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        return new OutboxStatus(waiting, next is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null, givenUp);
+    }
+
+    public async Task<IReadOnlyList<OutboxMessage>> GetGivenUpAsync(int count, CancellationToken cancellationToken)
+    {
+        var givenUp = await Messages.AsNoTracking()
+            .Where(message => message.NextAttemptAt == null)
+            .OrderBy(message => message.CreatedAt)
+            .Take(count)
+            .ToListAsync(cancellationToken);
+        return [.. givenUp.Select(message => message with { CreatedAt = DateTime.SpecifyKind(message.CreatedAt, DateTimeKind.Utc) })];
+    }
+
+    public Task<int> RetryGivenUpAsync(Guid? id, DateTime nextAttemptAt, CancellationToken cancellationToken)
+    {
+        var givenUp = Messages.Where(message => message.NextAttemptAt == null);
+        if (id is { } one)
+        {
+            givenUp = givenUp.Where(message => message.Id == one);
+        }
+
+        return givenUp.ExecuteUpdateAsync(row => row.SetProperty(column => column.Attempts, 0).SetProperty(column => column.NextAttemptAt, (DateTime?)nextAttemptAt), cancellationToken);
+    }
+
+    public async Task<bool> RemoveGivenUpAsync(Guid id, CancellationToken cancellationToken) =>
+        await Messages.Where(message => message.Id == id && message.NextAttemptAt == null).ExecuteDeleteAsync(cancellationToken) is 1;
 }

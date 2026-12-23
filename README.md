@@ -309,7 +309,7 @@ public sealed class AwardPoints(AppDbContext db, ICurrentUser user) : IEventHand
 - **The outbox.** `Raise` stores nothing yet. The Dispatcher adds the events to the outbox, a table in the app's own database, in the transaction of the Command: they are stored if and only if the Command commits. A failed Command stores none, nor does a failed attempt of a retrying EF Core strategy.
 - **The delivery.** A background service delivers them: right after the commit, and every `PollingInterval` for the events of other instances and for retries. Each event handler gets a row of its own, and runs in a DI scope and a transaction of its own, which also removes its row. It may change data and raise events itself; those go into the outbox in the same transaction.
 - **The user.** An event handler runs as the user of the Command, with only the id (`NameIdentifier`) and the name: the roles and other claims may have changed by the time it runs. `ICurrentUser.Id` is the same as in the Command; the handler of an anonymous Command runs anonymously.
-- **Failures.** A failed event handler is rolled back and logged, and tried again later, after 2, 4, 8 ... seconds; the other handlers of the event do not run again. `SendAsync` succeeded long before, so the user never sees the failure. After `MaxAttempts` the Dispatcher gives up: the row stays in the outbox with its `Error`, and `NextAttemptAt` empty.
+- **Failures.** A failed event handler is rolled back and logged, and tried again later, after 2, 4, 8 ... seconds; the other handlers of the event do not run again. `SendAsync` succeeded long before, so the user never sees the failure. After `MaxAttempts` the Dispatcher gives up: the row stays in the outbox with its `Error`, and `NextAttemptAt` empty, until you [deliver it again or remove it](#events-that-were-given-up).
 - **Loops.** Events that raise each other through their handlers stop at `MaxDepth`: raising one deeper throws.
 - **More instances.** Every instance of the app delivers. A row is claimed for `LockDuration`, so one instance delivers it; a handler's transaction removes its row first, so when two instances get the same row anyway, the second one finds it gone and leaves it. Work outside the database, such as an e-mail, happens again when the transaction fails after it: keep it safe to repeat.
 
@@ -343,6 +343,32 @@ To change a name, keep the old one as an alias: `[EventName("todos.done", Aliase
 - Change the name of an event first in the apps that receive it, with the old name as an alias, and only then in the app that publishes it: an event published under a name that no queue is bound to is lost.
 - A handler with a new name gets a new queue. The queue of each alias is unbound from the handler's events, and what is left in it is still delivered: delete that queue once it is empty, and remove the alias.
 
+### Events that were given up
+
+`IGivenUpEvents` lists the deliveries that failed `MaxAttempts` times, delivers them again, or removes them. Put it in Features, so only an administrator can use it:
+
+```csharp
+public static class RetryGivenUpEvents
+{
+    [Authorize(Roles = "Admin")]
+    public sealed record Command : ICommand<int>;
+
+    public sealed class Handler(IGivenUpEvents givenUp) : ICommandHandler<Command, int>
+    {
+        public Task<int> HandleAsync(Command command, CancellationToken cancellationToken) => givenUp.RetryAllAsync(cancellationToken);
+    }
+}
+```
+
+| Method | |
+|---|---|
+| `ListAsync(count)` | The oldest deliveries that were given up, each with its `Error`; 100 unless you ask for more |
+| `RetryAsync(id)` | Delivers one again, right away and with `MaxAttempts` new attempts |
+| `RetryAllAsync()` | Delivers all of them again, such as after a mail server was down |
+| `RemoveAsync(id)` | Removes one for good |
+
+The `id` is that of the row, `OutboxMessage.Id`: a delivery is one event for one handler, so the handlers that succeeded do not run again. The calls work on their own, outside the transaction of the Command. The rows hold the contents of the events and their users: show them only to who may see those.
+
 ### The outbox table
 
 Every transaction provider stores the outbox in its own database, in the transaction of its Commands. The app refuses to start when `WithEvents` has no outbox.
@@ -350,7 +376,7 @@ Every transaction provider stores the outbox in its own database, in the transac
 - **EF Core**: map it with `modelBuilder.AddDispatcherOutbox()` in `OnModelCreating`, and add a migration.
 - **Dapper**: create the table `DispatcherOutbox` with the script below. `WithDapperOutboxTable("dispatcher.Outbox")` chooses another name. The SQL works in SQL Server, PostgreSQL, MySQL and SQLite, with parameters that start with `@`.
 - **NHibernate**: map it with `configuration.AddDispatcherOutbox()` before `BuildSessionFactory()`, and create the table with the script below, or with `SchemaUpdate`.
-- **A provider of your own**: implement `IOutbox`, working in the transaction of your provider, and choose it with `WithOutbox<TOutbox>()`.
+- **A provider of your own**: implement `IOutbox`, working in the transaction of your provider, and choose it with `WithOutbox<TOutbox>()`. `GetStatusAsync` is only needed for the health check, and the three `GivenUp` methods only for `IGivenUpEvents`: without them, those throw a `NotSupportedException`.
 
 For SQL Server; use `uuid`, `text` and `timestamptz` in PostgreSQL:
 
@@ -400,6 +426,23 @@ The outbox then holds one row per event. The Dispatcher publishes it to the dura
 - RabbitMQ may bring an event twice; the second one is skipped while the first waits in the outbox. Once its handler ran, a late duplicate runs it again: make such a handler safe to repeat.
 - The queues exist once the app has started for the first time: an event published before then does not reach them.
 - A message that is no event of Net.Dispatcher is rejected, and goes to the dead-letter exchange of its queue, if it has one.
+
+### Health checks
+
+Add the events to the health checks of the app:
+
+```csharp
+builder.Services.AddHealthChecks()
+    .AddDispatcherOutbox()
+    .AddDispatcherRabbitMq(); // with Net.Dispatcher.RabbitMQ
+
+app.MapHealthChecks("/health");
+```
+
+- **`AddDispatcherOutbox`** fails when an event is more than `MaxDelay` late, 1 minute by default on top of the `PollingInterval`; when the Dispatcher gave up on more than `MaxGivenUp` deliveries, 0 by default; and when the outbox cannot be read. An event that waits for its next attempt after a failure is not late. Change both with `AddDispatcherOutbox(options => options.MaxGivenUp = 10)`.
+- **`AddDispatcherRabbitMq`** fails when RabbitMQ does not answer on the connection of the app.
+
+A failed check reports `Degraded`, which the endpoint answers with 200: the app still serves its users, and the events wait in the outbox, so a load balancer need not take the app out. Pass `failureStatus: HealthStatus.Unhealthy` for a 503. The data of the outbox check holds the numbers `waiting`, `late_seconds` and `given_up`, never the contents of an event.
 
 ## A Feature
 

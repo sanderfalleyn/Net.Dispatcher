@@ -1,1 +1,3 @@
 #nullable enable
+Net.Dispatcher.RabbitMqHealthChecksBuilderExtensions
+static Net.Dispatcher.RabbitMqHealthChecksBuilderExtensions.AddDispatcherRabbitMq(this Microsoft.Extensions.DependencyInjection.IHealthChecksBuilder! builder, string! name = "dispatcher-rabbitmq", Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus failureStatus = Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Degraded, System.Collections.Generic.IEnumerable<string!>? tags = null) -> Microsoft.Extensions.DependencyInjection.IHealthChecksBuilder!

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Net.Dispatcher.Tests.TestInfrastructure;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
@@ -145,11 +146,22 @@ public sealed class RabbitMqTests
         (await MessageCountAsync(prefix + Keeper)).Should().Be(1);
     }
 
+    [Fact]
+    public async Task The_health_check_reaches_RabbitMQ()
+    {
+        Assert.SkipWhen(rabbitMqUri is null, "RABBITMQ_URI is not set.");
+        await using var app = CreateApp(RabbitMqTestFeatures.Types, NewExchange(), NewQueuePrefix(), new Deliveries(), dispatcher => dispatcher.Services.AddHealthChecks().AddDispatcherRabbitMq());
+
+        var report = await app.Services.GetRequiredService<HealthCheckService>().CheckHealthAsync(CancellationToken);
+
+        report.Entries["dispatcher-rabbitmq"].Status.Should().Be(HealthStatus.Healthy);
+    }
+
     private static string NewExchange() => $"net.dispatcher.tests.{Guid.NewGuid():N}";
 
     private static string NewQueuePrefix() => $"tests.{Guid.NewGuid():N}.";
 
-    private static TestApp CreateApp(IEnumerable<Type> features, string exchange, string queuePrefix, Deliveries deliveries) =>
+    private static TestApp CreateApp(IEnumerable<Type> features, string exchange, string queuePrefix, Deliveries deliveries, Action<DispatcherBuilder>? more = null) =>
         TestApp.Create(features, (dispatcher, _) =>
         {
             dispatcher.WithEntityFrameworkCore<TestDbContext>()
@@ -161,6 +173,7 @@ public sealed class RabbitMqTests
                     options.QueuePrefix = queuePrefix;
                 });
             dispatcher.Services.AddSingleton(deliveries);
+            more?.Invoke(dispatcher);
         }, ada);
 
     private static Task<IConnection> ConnectAsync() =>

@@ -101,6 +101,7 @@ public static class DispatcherServiceCollectionExtensions
         services.AddSingleton<OutboxSignal>();
         services.AddSingleton<OutboxDelivery>();
         services.AddSingleton<IEventReceiver, EventReceiver>();
+        services.AddSingleton<IGivenUpEvents, GivenUpEvents>();
         services.AddScoped<IOutbox, NoOutbox>();
         services.AddScoped<EventCollector>();
         services.AddScoped<IEvents>(provider => provider.GetRequiredService<EventCollector>());

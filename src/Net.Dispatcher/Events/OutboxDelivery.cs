@@ -233,6 +233,12 @@ internal static partial class EventLog
     [LoggerMessage(Level = LogLevel.Error, Message = "{Event} could not be delivered to {Destination} after {Attempts} attempts; the Dispatcher gave up on it")]
     public static partial void GaveUp(ILogger logger, Exception exception, string @event, string destination, int attempts);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} deliveries that were given up are tried again")]
+    public static partial void RetryingGivenUp(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The delivery {OutboxMessageId}, which was given up, was removed from the outbox")]
+    public static partial void RemovedGivenUp(ILogger logger, Guid outboxMessageId);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "The outbox could not be read; trying again after the polling interval")]
     public static partial void OutboxFailed(ILogger logger, Exception exception);
 }

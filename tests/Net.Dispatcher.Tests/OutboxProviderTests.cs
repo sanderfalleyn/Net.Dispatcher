@@ -125,6 +125,67 @@ public sealed class OutboxProviderTests
         claimed.Should().ContainSingle().Which.TraceParent.Should().Be(trace.Id);
     }
 
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task The_status_counts_what_waits_and_what_was_given_up(string provider)
+    {
+        await using var app = CreateApp(provider, out var clock);
+        var empty = await WithOutboxAsync(app, outbox => outbox.GetStatusAsync(CancellationToken));
+        var now = clock.UtcNow;
+        await GiveUpAsync(app, provider, "a", clock);
+        await app.Dispatcher.SendAsync(CommandOf(provider, "b"), CancellationToken);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await app.Dispatcher.SendAsync(CommandOf(provider, "c"), CancellationToken);
+
+        var status = await WithOutboxAsync(app, outbox => outbox.GetStatusAsync(CancellationToken));
+
+        empty.Should().Be(new OutboxStatus(Waiting: 0, NextAttemptAt: null, GivenUp: 0));
+        status.Should().Be(new OutboxStatus(Waiting: 2, NextAttemptAt: now, GivenUp: 1));
+        status.NextAttemptAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task Rows_given_up_are_listed_oldest_first_and_tried_again_or_removed_one_by_one_or_all(string provider)
+    {
+        await using var app = CreateApp(provider, out var clock);
+        foreach (var id in new[] { "a", "b", "c", "d" })
+        {
+            await GiveUpAsync(app, provider, id, clock);
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        await app.Dispatcher.SendAsync(CommandOf(provider, "waiting"), CancellationToken);
+        var waiting = (await app.OutboxAsync()).Single(row => row.NextAttemptAt is not null);
+        var now = clock.UtcNow;
+
+        var firstTwo = await WithOutboxAsync(app, outbox => outbox.GetGivenUpAsync(2, CancellationToken));
+        var retriedOne = await WithOutboxAsync(app, outbox => outbox.RetryGivenUpAsync(firstTwo[0].Id, now, CancellationToken));
+        var retriedWaiting = await WithOutboxAsync(app, outbox => outbox.RetryGivenUpAsync(waiting.Id, now, CancellationToken));
+        var removedOne = await WithOutboxAsync(app, outbox => outbox.RemoveGivenUpAsync(firstTwo[1].Id, CancellationToken));
+        var removedWaiting = await WithOutboxAsync(app, outbox => outbox.RemoveGivenUpAsync(waiting.Id, CancellationToken));
+        var retriedAll = await WithOutboxAsync(app, outbox => outbox.RetryGivenUpAsync(id: null, now, CancellationToken));
+
+        firstTwo.Select(row => row.Payload).Should().Equal("""{"Id":"a"}""", """{"Id":"b"}""");
+        firstTwo[0].Error.Should().Be("Given up.");
+        retriedOne.Should().Be(1);
+        retriedWaiting.Should().Be(0);
+        removedOne.Should().BeTrue();
+        removedWaiting.Should().BeFalse();
+        retriedAll.Should().Be(2);
+        var rows = await app.OutboxAsync();
+        rows.Select(row => row.Payload).Should().Equal("""{"Id":"a"}""", """{"Id":"c"}""", """{"Id":"d"}""", """{"Id":"waiting"}""");
+        rows.Should().OnlyContain(row => row.Attempts == 0 && row.NextAttemptAt == now);
+    }
+
+    /// <summary>Sends a Command, and gives up on the one delivery of its event.</summary>
+    private static async Task GiveUpAsync(TestApp app, string provider, string id, TestClock clock)
+    {
+        await app.Dispatcher.SendAsync(CommandOf(provider, id), CancellationToken);
+        var claimed = await WithOutboxAsync(app, outbox => outbox.ClaimAsync(10, clock.UtcNow, clock.UtcNow.AddMinutes(5), CancellationToken));
+        await WithOutboxAsync(app, outbox => outbox.FailAsync(claimed.Single().Id, "Given up.", nextAttemptAt: null, CancellationToken));
+    }
+
     private static TestApp CreateApp(string provider, out TestClock clock)
     {
         var appClock = new TestClock();

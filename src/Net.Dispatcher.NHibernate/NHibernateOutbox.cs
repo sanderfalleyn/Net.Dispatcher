@@ -170,6 +170,47 @@ internal sealed class NHibernateOutbox(ISession session) : IOutbox
             .SetParameter("id", id)
             .ExecuteUpdateAsync(cancellationToken), cancellationToken);
 
+    public async Task<OutboxStatus> GetStatusAsync(CancellationToken cancellationToken)
+    {
+        var rows = session.Query<NHibernateOutboxRow>();
+        var waiting = await rows.CountAsync(message => message.NextAttemptAt != null, cancellationToken);
+        var givenUp = await rows.CountAsync(message => message.NextAttemptAt == null, cancellationToken);
+        var next = await rows
+            .Where(message => message.NextAttemptAt != null)
+            .OrderBy(message => message.NextAttemptAt)
+            .Select(message => message.NextAttemptAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        return new OutboxStatus(waiting, next is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null, givenUp);
+    }
+
+    public async Task<IReadOnlyList<OutboxMessage>> GetGivenUpAsync(int count, CancellationToken cancellationToken)
+    {
+        var givenUp = await session.Query<NHibernateOutboxRow>()
+            .Where(message => message.NextAttemptAt == null)
+            .OrderBy(message => message.CreatedAt)
+            .Take(count)
+            .ToListAsync(cancellationToken);
+        return [.. givenUp.Select(message => message.ToMessage())];
+    }
+
+    public Task<int> RetryGivenUpAsync(Guid? id, DateTime nextAttemptAt, CancellationToken cancellationToken) =>
+        InTransactionAsync(() =>
+        {
+            var update = session.CreateQuery($"update {row} set Attempts = 0, NextAttemptAt = :next where NextAttemptAt is null{(id is null ? "" : " and Id = :id")}")
+                .SetParameter("next", nextAttemptAt, NHibernateUtil.DateTime);
+            if (id is { } one)
+            {
+                update.SetParameter("id", one);
+            }
+
+            return update.ExecuteUpdateAsync(cancellationToken);
+        }, cancellationToken);
+
+    public async Task<bool> RemoveGivenUpAsync(Guid id, CancellationToken cancellationToken) =>
+        await InTransactionAsync(() => session.CreateQuery($"delete from {row} where Id = :id and NextAttemptAt is null")
+            .SetParameter("id", id)
+            .ExecuteUpdateAsync(cancellationToken), cancellationToken) is 1;
+
     // The delivery claims rows and records failures outside a Command; in an event handler, it removes its row inside one.
     private async Task<T> InTransactionAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken)
     {

@@ -134,6 +134,87 @@ public interface IOutbox
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>A task that completes when it is recorded.</returns>
     Task FailAsync(Guid id, string error, DateTime? nextAttemptAt, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Counts the rows, for the health check of AddDispatcherOutbox. An outbox of your own needs it only for that check:
+    /// without it, this throws.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>How many rows wait, and how many the Dispatcher gave up on.</returns>
+    /// <exception cref="NotSupportedException">This outbox does not implement it.</exception>
+    Task<OutboxStatus> GetStatusAsync(CancellationToken cancellationToken) => throw NotImplementedBy(this, nameof(GetStatusAsync));
+
+    /// <summary>
+    /// The rows on which the Dispatcher gave up, whose <see cref="OutboxMessage.NextAttemptAt"/> is null, oldest first,
+    /// for <see cref="IGivenUpEvents"/>. An outbox of your own needs it only for that: without it, this throws.
+    /// </summary>
+    /// <param name="count">The most rows to return.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The rows.</returns>
+    /// <exception cref="NotSupportedException">This outbox does not implement it.</exception>
+    Task<IReadOnlyList<OutboxMessage>> GetGivenUpAsync(int count, CancellationToken cancellationToken) => throw NotImplementedBy(this, nameof(GetGivenUpAsync));
+
+    /// <summary>
+    /// Lets rows on which the Dispatcher gave up be delivered again: sets their attempts back to 0, and their next attempt
+    /// to <paramref name="nextAttemptAt"/>. Any other row is left alone. For <see cref="IGivenUpEvents"/>; an outbox of your
+    /// own needs it only for that: without it, this throws.
+    /// </summary>
+    /// <param name="id">The id of the row, or null for every row on which the Dispatcher gave up.</param>
+    /// <param name="nextAttemptAt">When to deliver them, in UTC.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>How many rows will be delivered again.</returns>
+    /// <exception cref="NotSupportedException">This outbox does not implement it.</exception>
+    Task<int> RetryGivenUpAsync(Guid? id, DateTime nextAttemptAt, CancellationToken cancellationToken) => throw NotImplementedBy(this, nameof(RetryGivenUpAsync));
+
+    /// <summary>
+    /// Removes a row on which the Dispatcher gave up; any other row is left alone. For <see cref="IGivenUpEvents"/>; an
+    /// outbox of your own needs it only for that: without it, this throws.
+    /// </summary>
+    /// <param name="id">The id of the row.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>True when it removed the row.</returns>
+    /// <exception cref="NotSupportedException">This outbox does not implement it.</exception>
+    Task<bool> RemoveGivenUpAsync(Guid id, CancellationToken cancellationToken) => throw NotImplementedBy(this, nameof(RemoveGivenUpAsync));
+
+    private static NotSupportedException NotImplementedBy(IOutbox outbox, string member) =>
+        new($"{outbox.GetType().Name} does not implement {nameof(IOutbox)}.{member}.");
+}
+
+/// <summary>How many rows the outbox holds, and since when they are due.</summary>
+/// <param name="Waiting">How many rows wait for a delivery, those that run right now and those that are tried again later included.</param>
+/// <param name="NextAttemptAt">When the first of them is due, in UTC: in the past when it is late; null when none waits.</param>
+/// <param name="GivenUp">On how many rows the Dispatcher gave up.</param>
+public sealed record OutboxStatus(int Waiting, DateTime? NextAttemptAt, int GivenUp);
+
+/// <summary>
+/// The events on which the Dispatcher gave up after <see cref="EventOptions.MaxAttempts"/>: inject it to show them to an
+/// administrator, and to deliver them again or remove them. Every call works on its own, outside the transaction of a
+/// Command. An <see cref="OutboxMessage"/> holds the contents of its event and its user: authorize who sees it.
+/// </summary>
+public interface IGivenUpEvents
+{
+    /// <summary>The deliveries that were given up, oldest first, each with its <see cref="OutboxMessage.Error"/>.</summary>
+    /// <param name="count">The most deliveries to return.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>One row per event and handler; <see cref="OutboxMessage.Handler"/> is null when publishing the event failed.</returns>
+    Task<IReadOnlyList<OutboxMessage>> ListAsync(int count = 100, CancellationToken cancellationToken = default);
+
+    /// <summary>Delivers an event again to the handler that failed, right away and with <see cref="EventOptions.MaxAttempts"/> new attempts.</summary>
+    /// <param name="id">The <see cref="OutboxMessage.Id"/> of the row, not the id of the event.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>False when the Dispatcher did not give up on it, or no longer has it.</returns>
+    Task<bool> RetryAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>Delivers every event again on which the Dispatcher gave up, such as after a mail server was down.</summary>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>How many deliveries are tried again.</returns>
+    Task<int> RetryAllAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Removes a delivery that need not happen anymore. The event is gone for that handler: it cannot be undone.</summary>
+    /// <param name="id">The <see cref="OutboxMessage.Id"/> of the row, not the id of the event.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>False when the Dispatcher did not give up on it, or no longer has it.</returns>
+    Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

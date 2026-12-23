@@ -68,6 +68,21 @@ public sealed class RecordingPublisher : IEventPublisher
     }
 }
 
+/// <summary>An outbox of an app's own, from before IOutbox had members for the health check and IGivenUpEvents.</summary>
+public sealed class MinimalOutbox : IOutbox
+{
+    public Task AddAsync(IReadOnlyList<OutboxMessage> messages, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task<bool> ContainsAsync(Guid eventId, string handler, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    public Task<IReadOnlyList<OutboxMessage>> ClaimAsync(int count, DateTime now, DateTime lockedUntil, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<OutboxMessage>>([]);
+
+    public Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    public Task FailAsync(Guid id, string error, DateTime? nextAttemptAt, CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
 public static class Eventually
 {
     /// <summary>Waits until <paramref name="condition"/> holds, for something a background service does.</summary>
