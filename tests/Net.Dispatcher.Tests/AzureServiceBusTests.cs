@@ -95,7 +95,10 @@ public sealed class AzureServiceBusTests
         await Eventually.HoldsAsync(() => deliveries.Of(nameof(SaveNote.Saved)) is ["left", "new"], "the new event was delivered once");
 
         bus.Subscriptions[oldSubscription].Should().BeEmpty();
-        bus.SettledMessages.Select(settled => settled.Subscription).Should().Equal(oldSubscription, "app." + Keeper);
+
+        // A message is settled after it is stored, so its handler may have run by then.
+        await Eventually.HoldsAsync(() => bus.SettledMessages.Count is 2, "both messages were settled");
+        bus.SettledMessages.Select(settled => settled.Subscription).Should().BeEquivalentTo(oldSubscription, "app." + Keeper);
     }
 
     [Fact]
