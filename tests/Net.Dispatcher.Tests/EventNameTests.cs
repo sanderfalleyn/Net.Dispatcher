@@ -63,7 +63,8 @@ public sealed class EventNameTests
             .WithMessage("*Two events are called \"notes.same\"*")
             .WithMessage("*the name \"notes.*\" has * or #*")
             .WithMessage("*the name \" \" is empty*")
-            .WithMessage("*Misnamed is an event handler: name it with [EventHandlerName] instead of [EventName]*");
+            .WithMessage("*Misnamed is an event handler: name it with [EventHandlerName] instead of [EventName]*")
+            .Which.Message.Should().NotContain("+First: the name", "a valid name is no problem");
     }
 
     private static TestApp CreateApp(Deliveries deliveries) =>

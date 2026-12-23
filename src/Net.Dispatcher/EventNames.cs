@@ -88,9 +88,21 @@ public static class EventNames
                 : $"{type.FullName} has [EventHandlerName], but is not an event handler: implement IEventHandler<TEvent>.";
         }
 
-        IEnumerable<string?> chosen = [eventName?.Name, .. eventName?.Aliases ?? [], handlerName?.Name, .. handlerName?.Aliases ?? []];
-        var attributes = eventName is not null || handlerName is not null;
-        foreach (var name in attributes ? chosen : [])
+        // Only the names of the attributes the type has: a missing attribute is no empty name.
+        var chosen = new List<string?>();
+        if (eventName is not null)
+        {
+            chosen.Add(eventName.Name);
+            chosen.AddRange(eventName.Aliases);
+        }
+
+        if (handlerName is not null)
+        {
+            chosen.Add(handlerName.Name);
+            chosen.AddRange(handlerName.Aliases);
+        }
+
+        foreach (var name in chosen)
         {
             if (Problem(name) is { } problem)
             {
