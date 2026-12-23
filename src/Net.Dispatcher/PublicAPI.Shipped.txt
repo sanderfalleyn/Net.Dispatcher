@@ -13,6 +13,7 @@ Net.Dispatcher.DispatcherOptions.AuthorizeWith<TProvider>() -> Net.Dispatcher.Di
 Net.Dispatcher.DispatcherOptions.DispatcherOptions() -> void
 Net.Dispatcher.DispatcherOptions.UseRequestScope() -> Net.Dispatcher.DispatcherOptions!
 Net.Dispatcher.DispatcherServiceCollectionExtensions
+Net.Dispatcher.DispatcherTelemetry
 Net.Dispatcher.EventEnvelope
 Net.Dispatcher.EventEnvelope.<Clone>$() -> Net.Dispatcher.EventEnvelope!
 Net.Dispatcher.EventEnvelope.Deconstruct(out System.Guid EventId, out string! EventType, out string! Payload, out string? UserId, out string? UserName, out int Depth) -> void
@@ -26,10 +27,22 @@ Net.Dispatcher.EventEnvelope.EventType.get -> string!
 Net.Dispatcher.EventEnvelope.EventType.init -> void
 Net.Dispatcher.EventEnvelope.Payload.get -> string!
 Net.Dispatcher.EventEnvelope.Payload.init -> void
+Net.Dispatcher.EventEnvelope.TraceParent.get -> string?
+Net.Dispatcher.EventEnvelope.TraceParent.init -> void
 Net.Dispatcher.EventEnvelope.UserId.get -> string?
 Net.Dispatcher.EventEnvelope.UserId.init -> void
 Net.Dispatcher.EventEnvelope.UserName.get -> string?
 Net.Dispatcher.EventEnvelope.UserName.init -> void
+Net.Dispatcher.EventHandlerNameAttribute
+Net.Dispatcher.EventHandlerNameAttribute.Aliases.get -> string![]!
+Net.Dispatcher.EventHandlerNameAttribute.Aliases.set -> void
+Net.Dispatcher.EventHandlerNameAttribute.EventHandlerNameAttribute(string! name) -> void
+Net.Dispatcher.EventHandlerNameAttribute.Name.get -> string!
+Net.Dispatcher.EventNameAttribute
+Net.Dispatcher.EventNameAttribute.Aliases.get -> string![]!
+Net.Dispatcher.EventNameAttribute.Aliases.set -> void
+Net.Dispatcher.EventNameAttribute.EventNameAttribute(string! name) -> void
+Net.Dispatcher.EventNameAttribute.Name.get -> string!
 Net.Dispatcher.EventNames
 Net.Dispatcher.EventOptions
 Net.Dispatcher.EventOptions.BatchSize.get -> int
@@ -47,6 +60,8 @@ Net.Dispatcher.EventOptions.RetryDelay.get -> System.Func<int, System.TimeSpan>!
 Net.Dispatcher.EventOptions.RetryDelay.set -> void
 Net.Dispatcher.EventSubscription
 Net.Dispatcher.EventSubscription.<Clone>$() -> Net.Dispatcher.EventSubscription!
+Net.Dispatcher.EventSubscription.Aliases.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Net.Dispatcher.EventSubscription.Aliases.init -> void
 Net.Dispatcher.EventSubscription.Deconstruct(out string! Handler, out System.Collections.Generic.IReadOnlyList<string!>! Events) -> void
 Net.Dispatcher.EventSubscription.Equals(Net.Dispatcher.EventSubscription? other) -> bool
 Net.Dispatcher.EventSubscription.EventSubscription(string! Handler, System.Collections.Generic.IReadOnlyList<string!>! Events) -> void
@@ -141,6 +156,8 @@ Net.Dispatcher.OutboxMessage.NextAttemptAt.init -> void
 Net.Dispatcher.OutboxMessage.OutboxMessage(System.Guid Id, System.Guid EventId, string! EventType, string! Payload, string? Handler, string? UserId, string? UserName, int Depth, System.DateTime CreatedAt, int Attempts, System.DateTime? NextAttemptAt, string? Error) -> void
 Net.Dispatcher.OutboxMessage.Payload.get -> string!
 Net.Dispatcher.OutboxMessage.Payload.init -> void
+Net.Dispatcher.OutboxMessage.TraceParent.get -> string?
+Net.Dispatcher.OutboxMessage.TraceParent.init -> void
 Net.Dispatcher.OutboxMessage.UserId.get -> string?
 Net.Dispatcher.OutboxMessage.UserId.init -> void
 Net.Dispatcher.OutboxMessage.UserName.get -> string?
@@ -154,6 +171,8 @@ Net.Dispatcher.ValidationError.Message.init -> void
 Net.Dispatcher.ValidationError.PropertyName.get -> string!
 Net.Dispatcher.ValidationError.PropertyName.init -> void
 Net.Dispatcher.ValidationError.ValidationError(string! PropertyName, string! Message) -> void
+const Net.Dispatcher.DispatcherTelemetry.ActivitySourceName = "Net.Dispatcher" -> string!
+const Net.Dispatcher.DispatcherTelemetry.MeterName = "Net.Dispatcher" -> string!
 override Net.Dispatcher.EventEnvelope.Equals(object? obj) -> bool
 override Net.Dispatcher.EventEnvelope.GetHashCode() -> int
 override Net.Dispatcher.EventEnvelope.ToString() -> string!
