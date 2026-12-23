@@ -1,15 +1,1 @@
 #nullable enable
-Net.Dispatcher.RabbitMqDispatcherBuilderExtensions
-Net.Dispatcher.RabbitMqOptions
-Net.Dispatcher.RabbitMqOptions.Exchange.get -> string!
-Net.Dispatcher.RabbitMqOptions.Exchange.set -> void
-Net.Dispatcher.RabbitMqOptions.PrefetchCount.get -> ushort
-Net.Dispatcher.RabbitMqOptions.PrefetchCount.set -> void
-Net.Dispatcher.RabbitMqOptions.QueuePrefix.get -> string!
-Net.Dispatcher.RabbitMqOptions.QueuePrefix.set -> void
-Net.Dispatcher.RabbitMqOptions.RabbitMqOptions() -> void
-Net.Dispatcher.RabbitMqOptions.RedeliveryDelay.get -> System.TimeSpan
-Net.Dispatcher.RabbitMqOptions.RedeliveryDelay.set -> void
-Net.Dispatcher.RabbitMqOptions.Uri.get -> System.Uri?
-Net.Dispatcher.RabbitMqOptions.Uri.set -> void
-static Net.Dispatcher.RabbitMqDispatcherBuilderExtensions.WithRabbitMq(this Net.Dispatcher.DispatcherBuilder! builder, System.Action<Net.Dispatcher.RabbitMqOptions!>! configure) -> Net.Dispatcher.DispatcherBuilder!

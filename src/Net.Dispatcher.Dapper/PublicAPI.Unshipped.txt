@@ -1,2 +1,1 @@
 #nullable enable
-static Net.Dispatcher.DapperDispatcherBuilderExtensions.WithDapperOutboxTable(this Net.Dispatcher.DispatcherBuilder! builder, string! table) -> Net.Dispatcher.DispatcherBuilder!
