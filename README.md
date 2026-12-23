@@ -4,7 +4,7 @@ A dispatcher for Blazor Server apps and Web APIs that put every use case in a Fe
 
 - runs every Request in the right DI scope: in Blazor Server a scope of its own, in a Web API the scope of the HTTP request;
 - checks who may send the Request: its `[Authorize]` or `[AllowAnonymous]`, or a provider of your own, and authorizers that look at its data;
-- runs its validators, such as FluentValidation Validators;
+- runs its validators, such as FluentValidation Validators, and validation providers of your own;
 - runs a Command in a transaction of the database library you choose, saves and commits it: EF Core, Dapper or NHibernate;
 - logs the name and duration of every Request, never its contents.
 
@@ -143,7 +143,7 @@ One app chooses one provider; a second one stops the app at startup.
 
 **FluentValidation**, with `WithFluentValidation()` from `Net.Dispatcher.FluentValidation`. It registers every FluentValidation Validator in the assembly, such as the Validator nested in a Feature, and runs the Validators of a Request before its Handler. A `ValidationException` that a Handler throws, for instance from `ValidateAndThrowAsync`, is rejected the same way.
 
-**A validator of your own** implements `IRequestValidator<TRequest>`. `AddDispatcher` registers it; it needs no other package:
+**A validator of your own** for one Request implements `IRequestValidator<TRequest>`. `AddDispatcher` registers it; it needs no other package:
 
 ```csharp
 public sealed class Validator : IRequestValidator<Command>
@@ -154,7 +154,35 @@ public sealed class Validator : IRequestValidator<Command>
 }
 ```
 
-Without either, no Request is validated. The Dispatcher runs every validator of a Request, and rejects it with an `InvalidRequestException` that holds the errors of all of them.
+**A validation provider of your own** checks every Request, for a rule that holds for many of them. It implements `IValidationProvider`, and you add it with `WithValidation<TProvider>()`, next to FluentValidation or without it. This one checks the DataAnnotations attributes, such as `[property: EmailAddress]` on a parameter of the Request:
+
+```csharp
+builder.Services.AddDispatcher(typeof(Program).Assembly)
+    .WithEntityFrameworkCore<AppDbContext>()
+    .WithFluentValidation()
+    .WithValidation<DataAnnotationsValidation>();
+```
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+
+public sealed class DataAnnotationsValidation : IValidationProvider
+{
+    public Task<IReadOnlyList<ValidationError>> ValidateAsync<TRequest>(TRequest request, CancellationToken cancellationToken)
+    {
+        var results = new List<ValidationResult>();
+        Validator.TryValidateObject(request!, new ValidationContext(request!), results, validateAllProperties: true);
+
+        return Task.FromResult<IReadOnlyList<ValidationError>>(results
+            .SelectMany(result => result.MemberNames.DefaultIfEmpty("").Select(member => new ValidationError(member, result.ErrorMessage ?? "")))
+            .ToList());
+    }
+}
+```
+
+The Dispatcher resolves it from the Request's scope, so it may inject what it needs. An app may add several providers; one added twice runs once.
+
+Without any of these, no Request is validated. The Dispatcher runs every validator of a Request and every validation provider, and rejects the Request with an `InvalidRequestException` that holds the errors of all of them.
 
 ## Authorization
 
@@ -347,7 +375,7 @@ Every Request runs through these steps, outermost first:
 
 1. **Logging**: name, duration and outcome.
 2. **Authorization**: the provider, by default the `[Authorize]` policies and roles or `[AllowAnonymous]`, then every `IRequestAuthorizer<TRequest>`.
-3. **Validation**: every `IRequestValidator<TRequest>`, FluentValidation Validators included.
+3. **Validation**: every `IRequestValidator<TRequest>`, FluentValidation Validators included, and every `IValidationProvider`.
 4. **Transaction**: for a Command, through the provider you chose.
 5. Your own steps, in the order you add them.
 

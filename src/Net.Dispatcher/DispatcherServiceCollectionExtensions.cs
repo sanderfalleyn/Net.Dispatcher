@@ -29,7 +29,7 @@ public static class DispatcherServiceCollectionExtensions
     /// <remarks>
     /// Without a transaction provider, no Request gets a transaction: choose one on the builder this returns, such as
     /// WithEntityFrameworkCore from Net.Dispatcher.EntityFrameworkCore. FluentValidation Validators run with
-    /// WithFluentValidation from Net.Dispatcher.FluentValidation.
+    /// WithFluentValidation from Net.Dispatcher.FluentValidation, a validation provider of your own with WithValidation.
     /// </remarks>
     /// <param name="services">The app's services.</param>
     /// <param name="assembly">The assembly that holds the Features.</param>

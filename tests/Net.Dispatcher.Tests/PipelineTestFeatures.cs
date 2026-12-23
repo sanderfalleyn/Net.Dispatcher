@@ -4,6 +4,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Net.Dispatcher.Tests.TestInfrastructure;
 
+// DataAnnotations has a ValidationException of its own.
+using EmailAddressAttribute = System.ComponentModel.DataAnnotations.EmailAddressAttribute;
+
 namespace Net.Dispatcher.Tests;
 
 /// <summary>The Features of the test app, written the way an app writes its own.</summary>
@@ -91,6 +94,23 @@ public static class PipelineTestFeatures
         {
             public Task<Response> HandleAsync(Request request, CancellationToken cancellationToken) =>
                 Task.FromResult(new Response(request.Text));
+        }
+    }
+
+    /// <summary>Checked by a FluentValidation Validator and by a DataAnnotations attribute, for a validation provider.</summary>
+    public static class Register
+    {
+        [AllowAnonymous]
+        public sealed record Command(string Name, [property: EmailAddress] string Email) : ICommand;
+
+        public sealed class Validator : AbstractValidator<Command>
+        {
+            public Validator() => RuleFor(command => command.Name).NotEmpty();
+        }
+
+        public sealed class Handler : ICommandHandler<Command>
+        {
+            public Task HandleAsync(Command command, CancellationToken cancellationToken) => Task.CompletedTask;
         }
     }
 

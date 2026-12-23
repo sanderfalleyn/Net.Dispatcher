@@ -5,7 +5,7 @@ namespace Net.Dispatcher;
 
 /// <summary>
 /// What AddDispatcher returns: chooses how Commands run their transaction, such as WithEntityFrameworkCore, and which
-/// validators run, such as WithFluentValidation. Those methods come from the other Net.Dispatcher packages.
+/// validators run, such as WithFluentValidation and WithValidation. Most of those methods come from the other Net.Dispatcher packages.
 /// </summary>
 public sealed class DispatcherBuilder
 {
@@ -38,6 +38,19 @@ public sealed class DispatcherBuilder
 
         transactionProvider = typeof(TProvider);
         Services.Replace(ServiceDescriptor.Scoped<ITransactionProvider, TProvider>());
+        return this;
+    }
+
+    /// <summary>
+    /// Checks every Request with <typeparamref name="TProvider"/>, registered as a scoped service, next to the validators
+    /// of each Request, such as those of WithFluentValidation. Add as many providers as you like; one added twice runs once.
+    /// </summary>
+    /// <typeparam name="TProvider">The provider.</typeparam>
+    /// <returns>This builder.</returns>
+    public DispatcherBuilder WithValidation<TProvider>()
+        where TProvider : class, IValidationProvider
+    {
+        Services.TryAddEnumerable(ServiceDescriptor.Scoped<IValidationProvider, TProvider>());
         return this;
     }
 }

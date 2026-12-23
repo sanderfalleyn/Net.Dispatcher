@@ -38,7 +38,7 @@ internal abstract class RequestRunner<TRequest, TResponse> : RequestRunner<TResp
     {
         var typedRequest = (TRequest)request;
         await RequestAuthorization.AuthorizeAsync(typedRequest, services.GetRequiredService<IAuthorizationProvider>(), services.GetServices<IRequestAuthorizer<TRequest>>(), cancellationToken);
-        return await RequestValidation.ValidateAsync(typedRequest, services.GetServices<IRequestValidator<TRequest>>(), cancellationToken);
+        return await RequestValidation.ValidateAsync(typedRequest, services.GetServices<IRequestValidator<TRequest>>(), services.GetServices<IValidationProvider>(), cancellationToken);
     }
 
     protected abstract Task<TResponse> HandleAsync(TRequest request, IServiceProvider services, CancellationToken cancellationToken);

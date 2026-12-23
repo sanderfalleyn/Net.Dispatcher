@@ -21,6 +21,22 @@ public interface IRequestValidator<in TRequest>
 }
 
 /// <summary>
+/// Checks every Request, next to the validators of each Request such as FluentValidation's: for a rule that holds for
+/// many Requests, such as DataAnnotations attributes. Add one with <see cref="DispatcherBuilder.WithValidation{TProvider}"/>;
+/// an app may add several. The Dispatcher combines its errors with those of the validators in one
+/// <see cref="InvalidRequestException"/>.
+/// </summary>
+public interface IValidationProvider
+{
+    /// <summary>Checks <paramref name="request"/>.</summary>
+    /// <typeparam name="TRequest">The type of the Request.</typeparam>
+    /// <param name="request">The Request to check.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <returns>The errors; empty when the Request is valid.</returns>
+    Task<IReadOnlyList<ValidationError>> ValidateAsync<TRequest>(TRequest request, CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// The validators rejected the Request; thrown by the validation step. A Handler may throw it too, for a rule that
 /// it can only check against the database.
 /// </summary>
