@@ -6,4 +6,5 @@ Net.Dispatcher.DbSession.Dispose() -> void
 Net.Dispatcher.DbSession.DisposeAsync() -> System.Threading.Tasks.ValueTask
 Net.Dispatcher.DbSession.Transaction.get -> System.Data.Common.DbTransaction?
 static Net.Dispatcher.DapperDispatcherBuilderExtensions.WithDapper(this Net.Dispatcher.DispatcherBuilder! builder, System.Func<System.IServiceProvider!, System.Data.Common.DbConnection!>! createConnection) -> Net.Dispatcher.DispatcherBuilder!
+static Net.Dispatcher.DapperDispatcherBuilderExtensions.WithDapperInboxTable(this Net.Dispatcher.DispatcherBuilder! builder, string! table = "DispatcherInbox") -> Net.Dispatcher.DispatcherBuilder!
 static Net.Dispatcher.DapperDispatcherBuilderExtensions.WithDapperOutboxTable(this Net.Dispatcher.DispatcherBuilder! builder, string! table) -> Net.Dispatcher.DispatcherBuilder!
