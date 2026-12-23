@@ -6,6 +6,7 @@ A dispatcher for Blazor Server apps and Web APIs that put every use case in a Fe
 - checks who may send the Request: its `[Authorize]` or `[AllowAnonymous]`, or a provider of your own, and authorizers that look at its data;
 - runs its validators, such as FluentValidation Validators, and validation providers of your own;
 - runs a Command in a transaction of the database library you choose, saves and commits it: EF Core, Dapper or NHibernate;
+- stores the events a Command raises in an outbox, in its transaction, and delivers them to their handlers after the commit: in the app, or through RabbitMQ;
 - logs the name and duration of every Request, never its contents.
 
 The app refuses to start when a Request has no Handler, more than one, or no authorization attribute (unless a provider of your own authorizes instead).
@@ -16,11 +17,12 @@ The app refuses to start when a Request has no Handler, more than one, or no aut
 
 | Package | Adds | Depends on |
 |---|---|---|
-| `Net.Dispatcher` | The Dispatcher, the pipeline, authorization, validation, Blazor forms and ProblemDetails | No packages: only ASP.NET Core, which comes with .NET |
-| `Net.Dispatcher.EntityFrameworkCore` | `WithEntityFrameworkCore<TDbContext>()` | EF Core 10 or later |
-| `Net.Dispatcher.Dapper` | `WithDapper(...)` and `DbSession`, for Dapper or plain ADO.NET | Nothing: not even Dapper |
-| `Net.Dispatcher.NHibernate` | `WithNHibernate()` | NHibernate 5.5.2 or later |
+| `Net.Dispatcher` | The Dispatcher, the pipeline, authorization, validation, events, Blazor forms and ProblemDetails | No packages: only ASP.NET Core, which comes with .NET |
+| `Net.Dispatcher.EntityFrameworkCore` | `WithEntityFrameworkCore<TDbContext>()`, and the outbox for events | EF Core 10 or later |
+| `Net.Dispatcher.Dapper` | `WithDapper(...)` and `DbSession`, for Dapper or plain ADO.NET, and the outbox for events | Nothing: not even Dapper |
+| `Net.Dispatcher.NHibernate` | `WithNHibernate()`, and the outbox for events | NHibernate 5.5.2 or later |
 | `Net.Dispatcher.FluentValidation` | `WithFluentValidation()` | FluentValidation 12 or later |
+| `Net.Dispatcher.RabbitMQ` | `WithRabbitMq(...)`: events through RabbitMQ, to this app and to others | RabbitMQ.Client 7 or later |
 
 Every package brings `Net.Dispatcher` with it. They all need .NET 10.
 
@@ -269,6 +271,116 @@ The Dispatcher resolves it from the Request's scope. One app chooses one provide
 
 The provider and the authorizers run before validation, so a user who may not send a Request never learns which of its fields are wrong. They also get invalid Requests, such as an empty id: deny those, or let the validators reject them by allowing them. They run before the transaction too, so read with `AnyAsync` or `AsNoTracking`, and do not change data. `IDispatcher.ValidateAsync` runs them as well, so a form with `DispatcherValidation` runs them every time a field changes: keep them quick.
 
+## Events
+
+A Handler can tell the rest of the app what happened, such as "this todo is completed", without knowing who reacts to it. It raises an event, and every event handler of that event runs after the Command committed, each in a transaction of its own:
+
+```csharp
+builder.Services.AddDispatcher(typeof(Program).Assembly)
+    .WithEntityFrameworkCore<AppDbContext>()
+    .WithEvents();
+```
+
+```csharp
+public sealed record TodoCompleted(int TodoId) : IEvent;
+
+public sealed class Handler(AppDbContext db, IEvents events) : ICommandHandler<Command>
+{
+    public async Task HandleAsync(Command command, CancellationToken cancellationToken)
+    {
+        var todo = await db.Todos.SingleAsync(todo => todo.Id == command.Id, cancellationToken);
+        todo.Complete();
+        events.Raise(new TodoCompleted(todo.Id));
+    }
+}
+
+public sealed class AwardPoints(AppDbContext db, ICurrentUser user) : IEventHandler<TodoCompleted>
+{
+    public async Task HandleAsync(TodoCompleted @event, CancellationToken cancellationToken)
+    {
+        var player = await db.Players.SingleAsync(player => player.UserId == user.Id, cancellationToken);
+        player.Award(10);
+    }
+}
+```
+
+`WithEvents` registers every `IEventHandler<TEvent>` of the assembly. How the events travel:
+
+- **The outbox.** `Raise` stores nothing yet. The Dispatcher adds the events to the outbox, a table in the app's own database, in the transaction of the Command: they are stored if and only if the Command commits. A failed Command stores none, nor does a failed attempt of a retrying EF Core strategy.
+- **The delivery.** A background service delivers them: right after the commit, and every `PollingInterval` for the events of other instances and for retries. Each event handler gets a row of its own, and runs in a DI scope and a transaction of its own, which also removes its row. It may change data and raise events itself; those go into the outbox in the same transaction.
+- **The user.** An event handler runs as the user of the Command, with only the id (`NameIdentifier`) and the name: the roles and other claims may have changed by the time it runs. `ICurrentUser.Id` is the same as in the Command; the handler of an anonymous Command runs anonymously.
+- **Failures.** A failed event handler is rolled back and logged, and tried again later, after 2, 4, 8 ... seconds; the other handlers of the event do not run again. `SendAsync` succeeded long before, so the user never sees the failure. After `MaxAttempts` the Dispatcher gives up: the row stays in the outbox with its `Error`, and `NextAttemptAt` empty.
+- **Loops.** Events that raise each other through their handlers stop at `MaxDepth`: raising one deeper throws.
+- **More instances.** Every instance of the app delivers. A row is claimed for `LockDuration`, so one instance delivers it; a handler's transaction removes its row first, so when two instances get the same row anyway, the second one finds it gone and leaves it. Work outside the database, such as an e-mail, happens again when the transaction fails after it: keep it safe to repeat.
+
+`Raise` throws in a Request that only reads, outside the Dispatcher, and without `WithEvents`. Change the delivery in `WithEvents`:
+
+| Option | Default | |
+|---|---|---|
+| `PollingInterval` | 5 seconds | How often the outbox is checked |
+| `BatchSize` | 20 | How many rows are claimed at a time |
+| `MaxAttempts` | 10 | How often a delivery is tried |
+| `RetryDelay` | 2, 4, 8 ... seconds, at most an hour | How long to wait after a failed attempt |
+| `LockDuration` | 5 minutes | How long a claimed row stays claimed |
+| `MaxDepth` | 10 | How deep events may raise each other |
+
+### The outbox table
+
+Every transaction provider stores the outbox in its own database, in the transaction of its Commands. The app refuses to start when `WithEvents` has no outbox.
+
+- **EF Core**: map it with `modelBuilder.AddDispatcherOutbox()` in `OnModelCreating`, and add a migration.
+- **Dapper**: create the table `DispatcherOutbox` with the script below. `WithDapperOutboxTable("dispatcher.Outbox")` chooses another name. The SQL works in SQL Server, PostgreSQL, MySQL and SQLite, with parameters that start with `@`.
+- **NHibernate**: map it with `configuration.AddDispatcherOutbox()` before `BuildSessionFactory()`, and create the table with the script below, or with `SchemaUpdate`.
+- **A provider of your own**: implement `IOutbox`, working in the transaction of your provider, and choose it with `WithOutbox<TOutbox>()`.
+
+For SQL Server; use `uuid`, `text` and `timestamptz` in PostgreSQL:
+
+```sql
+CREATE TABLE DispatcherOutbox (
+    Id uniqueidentifier NOT NULL PRIMARY KEY,
+    EventId uniqueidentifier NOT NULL,
+    EventType nvarchar(500) NOT NULL,
+    Payload nvarchar(max) NOT NULL,
+    Handler nvarchar(500) NULL,
+    UserId nvarchar(450) NULL,
+    UserName nvarchar(256) NULL,
+    Depth int NOT NULL,
+    CreatedAt datetime2 NOT NULL,
+    Attempts int NOT NULL,
+    NextAttemptAt datetime2 NULL,
+    Error nvarchar(2000) NULL
+);
+CREATE INDEX IX_DispatcherOutbox_NextAttemptAt ON DispatcherOutbox (NextAttemptAt);
+CREATE INDEX IX_DispatcherOutbox_EventId_Handler ON DispatcherOutbox (EventId, Handler);
+```
+
+### RabbitMQ
+
+With `Net.Dispatcher.RabbitMQ`, the events travel through RabbitMQ, so other apps get them too:
+
+```shell
+dotnet add package Net.Dispatcher.RabbitMQ
+```
+
+```csharp
+builder.Services.AddDispatcher(typeof(Program).Assembly)
+    .WithEntityFrameworkCore<AppDbContext>()
+    .WithEvents()
+    .WithRabbitMq(options =>
+    {
+        options.Uri = new Uri(builder.Configuration.GetConnectionString("RabbitMq")!);
+        options.QueuePrefix = "todos.";
+    });
+```
+
+The outbox then holds one row per event. The Dispatcher publishes it to the durable topic exchange `net.dispatcher.events`, with the full name of the event's type as the routing key, and removes the row once RabbitMQ confirms it. Each event handler of the app gets a durable queue of its own: `QueuePrefix` and the full name of its type, bound to the events it handles. What arrives there goes into the outbox, and from there to the handler, as without RabbitMQ: the outbox retries a failed handler, not RabbitMQ.
+
+- The instances of one app share its queues, so one of them handles each event. Another app on the same exchange, with its own `QueuePrefix`, gets every event too.
+- The body is the event as JSON. The event's id is the message id, and the user and the depth travel in headers. Another app reads the event into a type with the same full name.
+- RabbitMQ may bring an event twice; the second one is skipped while the first waits in the outbox. Once its handler ran, a late duplicate runs it again: make such a handler safe to repeat.
+- The queues exist once the app has started for the first time: an event published before then does not reach them.
+- A message that is no event of Net.Dispatcher is rejected, and goes to the dead-letter exchange of its queue, if it has one.
+
 ## A Feature
 
 ```csharp
@@ -336,6 +448,7 @@ The Request's `[Authorize]` is what protects it, so the endpoint needs no author
 - **Every Request states its authorization.** A Request without `[Authorize]` or `[AllowAnonymous]` stops the app at startup. A missing attribute never quietly means "allowed". With a provider of your own, that provider decides for every Request instead.
 - **A Handler or validator never sends another Request.** The Dispatcher throws when it does. Share logic through a Query, an entity method or a service, not through another Feature.
 - **A Handler does not commit.** It may save when it needs a generated value; that stays inside the transaction, and an exception afterwards still rolls everything back.
+- **An event handler never sends a Request.** It runs after the Command, outside the pipeline: it does its work itself, or through a service.
 
 ## Rejected Requests
 
@@ -400,7 +513,7 @@ Every Request runs through these steps, outermost first:
 1. **Logging**: name, duration and outcome.
 2. **Authorization**: the provider, by default the `[Authorize]` policies and roles or `[AllowAnonymous]`, then every `IRequestAuthorizer<TRequest>`.
 3. **Validation**: every `IRequestValidator<TRequest>`, FluentValidation Validators included, and every `IValidationProvider`.
-4. **Transaction**: for a Command, through the provider you chose.
+4. **Transaction**: for a Command, through the provider you chose; its events go into the outbox in that transaction.
 5. Your own steps, in the order you add them.
 
 A step of your own implements `IPipelineStep<TRequest, TResponse>` as an open generic class:

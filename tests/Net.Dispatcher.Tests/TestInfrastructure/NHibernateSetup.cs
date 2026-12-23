@@ -35,6 +35,7 @@ public static class NHibernateSetup
             database.KeywordsAutoImport = Hbm2DDLKeyWords.None;
         });
         configuration.AddMapping(mapper.CompileMappingForAllExplicitlyAddedEntities());
+        configuration.AddDispatcherOutbox();
         return configuration.BuildSessionFactory();
     }
 }

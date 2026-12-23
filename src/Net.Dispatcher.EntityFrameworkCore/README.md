@@ -16,4 +16,10 @@ A Handler injects `AppDbContext`. It may call `SaveChangesAsync` itself when it 
 
 With a retrying execution strategy, such as `EnableRetryOnFailure()`, a transient failure rolls the Command back and runs it again in a new transaction, Handler included: keep work outside the database out of a Handler, or make it safe to repeat.
 
+For the events of `WithEvents`, map the outbox in your DbContext and add a migration; the events of a Command are saved in its transaction:
+
+```csharp
+protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddDispatcherOutbox();
+```
+
 It depends on Net.Dispatcher and EF Core 10 or later. More in the [Net.Dispatcher README](https://github.com/sanderfalleyn/Net.Dispatcher#readme).

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Net.Dispatcher.RabbitMQ</PackageId>
+    <Description>Publishes the events of Net.Dispatcher from its outbox to a RabbitMQ exchange, and brings the events of that exchange to the app's own event handlers, each through a queue of its own.</Description>
+    <PackageTags>dispatcher;events;outbox;rabbitmq;messaging</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Net.Dispatcher/Net.Dispatcher.csproj" />
+    <PackageReference Include="RabbitMQ.Client" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>

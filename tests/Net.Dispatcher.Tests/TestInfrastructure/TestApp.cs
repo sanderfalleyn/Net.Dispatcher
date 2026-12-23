@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Net.Dispatcher.Events;
 using NSubstitute;
 
 namespace Net.Dispatcher.Tests.TestInfrastructure;
@@ -17,7 +19,12 @@ public sealed class TestApp(ServiceProvider provider, SqliteConnection keepAlive
 {
     private readonly AsyncServiceScope outerScope = provider.CreateAsyncScope();
 
+    private readonly List<IHostedService> started = [];
+
     public IDispatcher Dispatcher => outerScope.ServiceProvider.GetRequiredService<IDispatcher>();
+
+    /// <summary>The app's services.</summary>
+    public IServiceProvider Services => provider;
 
     /// <summary>The pipeline test Features, with EF Core transactions and FluentValidation.</summary>
     public static TestApp Create(ClaimsPrincipal? user = null, Action<DispatcherOptions>? configure = null) =>
@@ -65,8 +72,37 @@ public sealed class TestApp(ServiceProvider provider, SqliteConnection keepAlive
         return await query(scope.ServiceProvider.GetRequiredService<TestDbContext>());
     }
 
+    /// <summary>Delivers the events that are due, and the events that their handlers raise, as the background service would.</summary>
+    public async Task DeliverEventsAsync()
+    {
+        var delivery = provider.GetRequiredService<OutboxDelivery>();
+        while (await delivery.DeliverDueAsync(TestContext.Current.CancellationToken) > 0)
+        {
+            // A handler may have raised more events.
+        }
+    }
+
+    /// <summary>Starts the background services, as the host of a real app does; disposing the app stops them.</summary>
+    public async Task StartHostedServicesAsync()
+    {
+        foreach (var service in provider.GetServices<IHostedService>())
+        {
+            await service.StartAsync(TestContext.Current.CancellationToken);
+            started.Add(service);
+        }
+    }
+
+    /// <summary>The rows of the outbox, oldest first.</summary>
+    public Task<List<OutboxMessage>> OutboxAsync() =>
+        QueryAsync(db => db.Outbox.OrderBy(message => message.CreatedAt).ThenBy(message => message.Id).ToListAsync(TestContext.Current.CancellationToken));
+
     public async ValueTask DisposeAsync()
     {
+        foreach (var service in started)
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+
         await outerScope.DisposeAsync();
         await provider.DisposeAsync();
         await keepAlive.DisposeAsync();

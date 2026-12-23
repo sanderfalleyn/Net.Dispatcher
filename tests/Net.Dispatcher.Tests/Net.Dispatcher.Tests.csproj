@@ -24,6 +24,7 @@
     <ProjectReference Include="..\..\src\Net.Dispatcher.EntityFrameworkCore\Net.Dispatcher.EntityFrameworkCore.csproj" />
     <ProjectReference Include="..\..\src\Net.Dispatcher.FluentValidation\Net.Dispatcher.FluentValidation.csproj" />
     <ProjectReference Include="..\..\src\Net.Dispatcher.NHibernate\Net.Dispatcher.NHibernate.csproj" />
+    <ProjectReference Include="..\..\src\Net.Dispatcher.RabbitMQ\Net.Dispatcher.RabbitMQ.csproj" />
     <!-- For the analyzer tests; Directory.Build.props also runs it as an analyzer on this project. -->
     <ProjectReference Include="..\..\build\Net.Dispatcher.Analyzers\Net.Dispatcher.Analyzers.csproj" />
   </ItemGroup>

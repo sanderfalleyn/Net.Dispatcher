@@ -1,15 +1,19 @@
 using System.Data.Common;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Net.Dispatcher;
 
 /// <summary>Runs the Requests of the Dispatcher on an ADO.NET connection, for Dapper or plain ADO.NET.</summary>
-public static class DapperDispatcherBuilderExtensions
+public static partial class DapperDispatcherBuilderExtensions
 {
     /// <summary>
     /// Gives every scope a <see cref="DbSession"/> with a connection of its own, and runs every Command in a
     /// transaction on it: the Dispatcher opens the connection, begins the transaction and commits it after the
     /// Handler. An exception rolls it back. A Request that only reads gets the open connection without a transaction.
+    /// Events of WithEvents go into the table DispatcherOutbox, in the transaction of the Command: create it with the
+    /// script in the README, or choose another table with <see cref="WithDapperOutboxTable"/>.
     /// </summary>
     /// <param name="builder">What AddDispatcher returned.</param>
     /// <param name="createConnection">
@@ -24,8 +28,29 @@ public static class DapperDispatcherBuilderExtensions
         ArgumentNullException.ThrowIfNull(createConnection);
 
         builder.Services.AddScoped(services => new DbSession(createConnection(services)));
-        return builder.WithTransactions<DapperTransactions>();
+        builder.Services.TryAddSingleton(new DapperOutboxTable(DapperOutboxTable.DefaultName));
+        return builder.WithTransactions<DapperTransactions>().WithOutbox<DapperOutbox>();
     }
+
+    /// <summary>Stores the events of WithEvents in <paramref name="table"/> instead of DispatcherOutbox.</summary>
+    /// <param name="builder">What AddDispatcher returned.</param>
+    /// <param name="table">The name of the table, such as <c>dispatcher.Outbox</c>: letters, digits and underscores, with an optional schema.</param>
+    /// <returns><paramref name="builder"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="table"/> is not a plain table name.</exception>
+    public static DispatcherBuilder WithDapperOutboxTable(this DispatcherBuilder builder, string table)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(table);
+
+        // The name goes into the SQL as it is.
+        if (!TableName().IsMatch(table)) throw new ArgumentException($"'{table}' is not a plain table name: use letters, digits and underscores, with an optional schema, such as dispatcher.Outbox.", nameof(table));
+
+        builder.Services.Replace(ServiceDescriptor.Singleton(new DapperOutboxTable(table)));
+        return builder;
+    }
+
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", RegexOptions.CultureInvariant)]
+    private static partial Regex TableName();
 }
 
 internal sealed class DapperTransactions(DbSession session) : ITransactionProvider

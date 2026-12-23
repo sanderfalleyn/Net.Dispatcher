@@ -9,7 +9,8 @@ public static class EntityFrameworkCoreDispatcherBuilderExtensions
     /// Runs every Command in a transaction of <typeparamref name="TDbContext"/>: the Dispatcher begins it, saves the
     /// changes after the Handler and commits. An exception rolls it back. With a retrying execution strategy, such as
     /// <c>EnableRetryOnFailure</c>, a transient failure runs the Command again in a new transaction, Handler included.
-    /// A Request that only reads gets a DbContext that does not track changes.
+    /// A Request that only reads gets a DbContext that does not track changes. Events of WithEvents go into the table
+    /// of <see cref="OutboxModelBuilderExtensions.AddDispatcherOutbox"/>, which the DbContext must map.
     /// </summary>
     /// <typeparam name="TDbContext">The app's DbContext. Register it as a scoped service, as <c>AddDbContext</c> does.</typeparam>
     /// <param name="builder">What AddDispatcher returned.</param>
@@ -19,7 +20,7 @@ public static class EntityFrameworkCoreDispatcherBuilderExtensions
         where TDbContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.WithTransactions<EntityFrameworkCoreTransactions<TDbContext>>();
+        return builder.WithTransactions<EntityFrameworkCoreTransactions<TDbContext>>().WithOutbox<EntityFrameworkCoreOutbox<TDbContext>>();
     }
 }
 

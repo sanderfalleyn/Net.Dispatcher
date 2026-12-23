@@ -8,7 +8,8 @@ public static class NHibernateDispatcherBuilderExtensions
     /// <summary>
     /// Runs every Command in a transaction of the <see cref="ISession"/> of its scope: the Dispatcher begins it,
     /// flushes the session after the Handler and commits. An exception rolls it back and clears the session.
-    /// A Request that only reads never flushes.
+    /// A Request that only reads never flushes. Events of WithEvents go into the table of
+    /// <see cref="OutboxConfigurationExtensions.AddDispatcherOutbox"/>, which the session factory must map.
     /// </summary>
     /// <remarks>
     /// Register the session as a scoped service yourself, such as
@@ -20,7 +21,7 @@ public static class NHibernateDispatcherBuilderExtensions
     public static DispatcherBuilder WithNHibernate(this DispatcherBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.WithTransactions<NHibernateTransactions>();
+        return builder.WithTransactions<NHibernateTransactions>().WithOutbox<NHibernateOutbox>();
     }
 }
 

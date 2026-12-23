@@ -1,0 +1,129 @@
+using System.Globalization;
+using System.Text;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
+
+namespace Net.Dispatcher;
+
+/// <summary>
+/// Gives each event handler of the app a durable queue, bound to the events it handles, and stores what arrives there in
+/// the outbox through <see cref="IEventReceiver"/>; the event is acknowledged once it is stored. When RabbitMQ cannot be
+/// reached at the start, it tries again; after that RabbitMQ.Client recovers the connection and the consumers.
+/// </summary>
+internal sealed class RabbitMqConsumerService(
+    RabbitMqConnection connection,
+    RabbitMqOptions options,
+    IEventReceiver receiver,
+    ILogger<RabbitMqConsumerService> logger) : BackgroundService
+{
+    private static readonly TimeSpan reconnectDelay = TimeSpan.FromSeconds(5);
+    private readonly List<IChannel> channels = [];
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken);
+        foreach (var channel in channels)
+        {
+            await channel.DisposeAsync();
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (receiver.Subscriptions is []) return;
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                foreach (var subscription in receiver.Subscriptions)
+                {
+                    channels.Add(await ConsumeAsync(subscription, stoppingToken));
+                }
+
+                return;
+            }
+            catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+            {
+                RabbitMqLog.CannotConsume(logger, exception, reconnectDelay.TotalSeconds);
+                foreach (var channel in channels)
+                {
+                    await channel.DisposeAsync();
+                }
+
+                channels.Clear();
+                await Task.Delay(reconnectDelay, stoppingToken);
+            }
+        }
+    }
+
+    private async Task<IChannel> ConsumeAsync(EventSubscription subscription, CancellationToken stoppingToken)
+    {
+        var channel = await connection.OpenChannelAsync(confirmPublishing: false, stoppingToken);
+        var queue = options.QueuePrefix + subscription.Handler;
+        await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false, cancellationToken: stoppingToken);
+        foreach (var eventName in subscription.Events)
+        {
+            await channel.QueueBindAsync(queue, options.Exchange, eventName, cancellationToken: stoppingToken);
+        }
+
+        await channel.BasicQosAsync(prefetchSize: 0, options.PrefetchCount, global: false, stoppingToken);
+
+        var consumer = new AsyncEventingBasicConsumer(channel);
+        consumer.ReceivedAsync += (_, delivery) => ReceiveAsync(channel, subscription.Handler, delivery, stoppingToken);
+        await channel.BasicConsumeAsync(queue, autoAck: false, consumer, stoppingToken);
+        return channel;
+    }
+
+    private async Task ReceiveAsync(IChannel channel, string handler, BasicDeliverEventArgs delivery, CancellationToken stoppingToken)
+    {
+        if (ToEnvelope(delivery) is not { } envelope)
+        {
+            // It would come back forever: RabbitMQ drops it, or moves it to the dead-letter exchange of the queue.
+            RabbitMqLog.Unreadable(logger, delivery.RoutingKey, handler);
+            await channel.BasicRejectAsync(delivery.DeliveryTag, requeue: false, stoppingToken);
+            return;
+        }
+
+        try
+        {
+            await receiver.ReceiveAsync(envelope, handler, stoppingToken);
+            await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, stoppingToken);
+        }
+        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+        {
+            RabbitMqLog.CannotStore(logger, exception, envelope.EventType, handler, options.RedeliveryDelay.TotalSeconds);
+            await Task.Delay(options.RedeliveryDelay, stoppingToken);
+            await channel.BasicNackAsync(delivery.DeliveryTag, multiple: false, requeue: true, stoppingToken);
+        }
+    }
+
+    private static EventEnvelope? ToEnvelope(BasicDeliverEventArgs delivery)
+    {
+        var properties = delivery.BasicProperties;
+        if (!Guid.TryParse(properties.MessageId, out var eventId)) return null;
+        if (!int.TryParse(RabbitMqConnection.Text(properties.Headers, RabbitMqConnection.DepthHeader), NumberStyles.None, CultureInfo.InvariantCulture, out var depth)) return null;
+
+        return new EventEnvelope(
+            eventId,
+            properties.Type ?? delivery.RoutingKey,
+            Encoding.UTF8.GetString(delivery.Body.Span),
+            RabbitMqConnection.Text(properties.Headers, RabbitMqConnection.UserIdHeader),
+            RabbitMqConnection.Text(properties.Headers, RabbitMqConnection.UserNameHeader),
+            depth);
+    }
+}
+
+internal static partial class RabbitMqLog
+{
+    [LoggerMessage(Level = LogLevel.Error, Message = "RabbitMQ cannot be reached to consume the events; trying again in {DelaySeconds} seconds")]
+    public static partial void CannotConsume(ILogger logger, Exception exception, double delaySeconds);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A message with routing key {RoutingKey} for {Handler} is not an event of Net.Dispatcher; it was rejected")]
+    public static partial void Unreadable(ILogger logger, string routingKey, string handler);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Event} for {Handler} could not be stored in the outbox; it goes back to its queue in {DelaySeconds} seconds")]
+    public static partial void CannotStore(ILogger logger, Exception exception, string @event, string handler, double delaySeconds);
+}

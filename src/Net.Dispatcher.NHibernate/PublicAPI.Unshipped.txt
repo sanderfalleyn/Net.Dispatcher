@@ -1,1 +1,3 @@
 #nullable enable
+Net.Dispatcher.OutboxConfigurationExtensions
+static Net.Dispatcher.OutboxConfigurationExtensions.AddDispatcherOutbox(this NHibernate.Cfg.Configuration! configuration, string! table = "DispatcherOutbox") -> NHibernate.Cfg.Configuration!

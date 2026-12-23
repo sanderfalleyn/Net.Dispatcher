@@ -2,6 +2,8 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Net.Dispatcher.Events;
 using Net.Dispatcher.Http;
 using Net.Dispatcher.Steps;
 
@@ -86,6 +88,19 @@ public static class DispatcherServiceCollectionExtensions
         services.AddScoped(typeof(IAuthorizationProvider), options.AuthorizationProvider ?? typeof(AttributeAuthorization));
         services.AddScoped<ITransactionProvider, NoTransactions>();
 
+        // Events: inert until WithEvents.
+        var eventRegistry = new EventRegistry();
+        var eventOptions = new EventOptions();
+        services.AddSingleton(eventRegistry);
+        services.AddSingleton(eventOptions);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<OutboxSignal>();
+        services.AddSingleton<OutboxDelivery>();
+        services.AddSingleton<IEventReceiver, EventReceiver>();
+        services.AddScoped<IOutbox, NoOutbox>();
+        services.AddScoped<EventCollector>();
+        services.AddScoped<IEvents>(provider => provider.GetRequiredService<EventCollector>());
+
         // Pipeline steps, outermost first: the built-in ones, then the app's own.
         services.AddScoped(typeof(IPipelineStep<,>), typeof(LoggingStep<,>));
         services.AddScoped(typeof(IPipelineStep<,>), typeof(AuthorizationStep<,>));
@@ -96,7 +111,7 @@ public static class DispatcherServiceCollectionExtensions
             services.AddScoped(typeof(IPipelineStep<,>), step);
         }
 
-        return new DispatcherBuilder(services, candidates);
+        return new DispatcherBuilder(services, candidates, eventRegistry, eventOptions);
     }
 
     /// <summary>

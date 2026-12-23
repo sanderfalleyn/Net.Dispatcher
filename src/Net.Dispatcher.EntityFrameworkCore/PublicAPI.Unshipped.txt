@@ -1,1 +1,3 @@
 #nullable enable
+Net.Dispatcher.OutboxModelBuilderExtensions
+static Net.Dispatcher.OutboxModelBuilderExtensions.AddDispatcherOutbox(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder, string! table = "DispatcherOutbox") -> Microsoft.EntityFrameworkCore.ModelBuilder!
