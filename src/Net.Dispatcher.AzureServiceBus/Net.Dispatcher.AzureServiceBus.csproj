@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Net.Dispatcher.AzureServiceBus</PackageId>
+    <Description>Publishes the events of Net.Dispatcher from its outbox to a topic of Azure Service Bus, and brings the events of that topic to the app's own event handlers, each through a subscription of its own.</Description>
+    <PackageTags>dispatcher;events;outbox;azure;servicebus;messaging</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Net.Dispatcher/Net.Dispatcher.csproj" />
+    <PackageReference Include="Azure.Messaging.ServiceBus" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <InternalsVisibleTo Include="Net.Dispatcher.Tests" />
+  </ItemGroup>
+
+</Project>

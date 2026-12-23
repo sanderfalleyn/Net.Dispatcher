@@ -6,7 +6,7 @@ A dispatcher for Blazor Server apps and Web APIs that put every use case in a Fe
 - checks who may send the Request: its `[Authorize]` or `[AllowAnonymous]`, or a provider of your own, and authorizers that look at its data;
 - runs its validators, such as FluentValidation Validators, and validation providers of your own;
 - runs a Command in a transaction of the database library you choose, saves and commits it: EF Core, Dapper or NHibernate;
-- stores the events a Command raises in an outbox, in its transaction, and delivers them to their handlers after the commit: in the app, or through RabbitMQ;
+- stores the events a Command raises in an outbox, in its transaction, and delivers them to their handlers after the commit: in the app, or through RabbitMQ or Azure Service Bus;
 - logs the name and duration of every Request, never its contents, and reports traces and metrics for OpenTelemetry, whose trace goes on in the handlers of its events.
 
 The app refuses to start when a Request has no Handler, more than one, or no authorization attribute (unless a provider of your own authorizes instead).
@@ -23,6 +23,7 @@ The app refuses to start when a Request has no Handler, more than one, or no aut
 | `Net.Dispatcher.NHibernate` | `WithNHibernate()`, and the tables for events and idempotency | NHibernate 5.5.2 or later |
 | `Net.Dispatcher.FluentValidation` | `WithFluentValidation()` | FluentValidation 12 or later |
 | `Net.Dispatcher.RabbitMQ` | `WithRabbitMq(...)`: events through RabbitMQ, to this app and to others | RabbitMQ.Client 7 or later |
+| `Net.Dispatcher.AzureServiceBus` | `WithAzureServiceBus(...)`: the same, through Azure Service Bus | Azure.Messaging.ServiceBus 7.20.1 or later |
 
 Every package brings `Net.Dispatcher` with it. They all need .NET 10.
 
@@ -332,7 +333,7 @@ An event handler can inject `ICurrentEvent`, with the `Id` of the event and the 
 
 ### Names
 
-The outbox stores an event under its name, and RabbitMQ routes it by that name. The rows of an event handler, and its queue, carry the name of the handler. By default a name is the full name of the type, such as `MyApp.Todos.TodoCompleted`: rename or move the type, and the rows that still wait no longer match it. Give an event or a handler a name of its own, and its type can change freely:
+The outbox stores an event under its name, and a message broker routes it by that name. The rows of an event handler, and its queue or subscription, carry the name of the handler. By default a name is the full name of the type, such as `MyApp.Todos.TodoCompleted`: rename or move the type, and the rows that still wait no longer match it. Give an event or a handler a name of its own, and its type can change freely:
 
 ```csharp
 [EventName("todos.completed")]
@@ -408,7 +409,7 @@ CREATE INDEX IX_DispatcherOutbox_EventId_Handler ON DispatcherOutbox (EventId, H
 
 ### The inbox table
 
-Only for an app that gets its events through a message broker, such as RabbitMQ. A broker may bring an event twice, such as after a lost connection, even when its handler has run already. The inbox remembers which events arrived for which handler, for `RememberReceivedFor`, so the second one is skipped. Without it, an event is only recognized while it waits in the outbox, and a late duplicate runs its handler again.
+Only for an app that gets its events through a message broker: RabbitMQ or Azure Service Bus. A broker may bring an event twice, such as after a lost connection, even when its handler has run already. The inbox remembers which events arrived for which handler, for `RememberReceivedFor`, so the second one is skipped. Without it, an event is only recognized while it waits in the outbox, and a late duplicate runs its handler again.
 
 - **EF Core**: `modelBuilder.AddDispatcherOutbox().AddDispatcherInbox()`, and add a migration.
 - **Dapper**: create the table with the script below, and call `WithDapperInboxTable()` after `WithDapper`.
@@ -454,6 +455,35 @@ The outbox then holds one row per event. The Dispatcher publishes it to the dura
 - `QueueArguments` can also make the queues quorum queues, with `["x-queue-type"] = "quorum"`. RabbitMQ 4 drops a message of a quorum queue after 20 redeliveries, so an event may get lost while the database is down for long: raise `x-delivery-limit`, or set a dead-letter exchange.
 - `ConfigureConnection` changes the `ConnectionFactory`, such as for a client certificate: `options.ConfigureConnection = factory => factory.Ssl.CertPath = "client.pfx"`.
 
+### Azure Service Bus
+
+With `Net.Dispatcher.AzureServiceBus`, the events travel through a topic of Azure Service Bus instead, in the Standard or Premium tier:
+
+```shell
+dotnet add package Net.Dispatcher.AzureServiceBus
+```
+
+```csharp
+builder.Services.AddDispatcher(typeof(Program).Assembly)
+    .WithEntityFrameworkCore<AppDbContext>()
+    .WithEvents()
+    .WithAzureServiceBus(options =>
+    {
+        options.FullyQualifiedNamespace = "myapp.servicebus.windows.net";
+        options.Credential = new DefaultAzureCredential(); // from the package Azure.Identity
+        options.SubscriptionPrefix = "todos.";
+    });
+```
+
+It works as with RabbitMQ: the outbox publishes to the topic, and each event handler has a subscription of its own, named after `SubscriptionPrefix` and the handler, with a rule for each event it handles. What arrives there goes into the outbox, and from there to the handler.
+
+- The app creates the topic, the subscriptions and the rules, which needs the role Azure Service Bus Data Owner. With `CreateEntities = false`, you create them, and the app needs only the roles to send and to receive.
+- Azure allows 50 characters for the name of a subscription. Of a longer name the end is kept, with a hash behind it; `options.SubscriptionOf(handler)` returns it. An `[EventHandlerName]` keeps it short.
+- An event may arrive twice: use [the inbox table](#the-inbox-table).
+- A message that is no event of Net.Dispatcher goes to the dead-letter queue of its subscription. So does an event that could not be stored `MaxDeliveryCount` times, 1000 by default.
+
+All options are in the [readme of the package](src/Net.Dispatcher.AzureServiceBus/README.md).
+
 ### Health checks
 
 Add the events to the health checks of the app:
@@ -461,13 +491,13 @@ Add the events to the health checks of the app:
 ```csharp
 builder.Services.AddHealthChecks()
     .AddDispatcherOutbox()
-    .AddDispatcherRabbitMq(); // with Net.Dispatcher.RabbitMQ
+    .AddDispatcherRabbitMq(); // or .AddDispatcherAzureServiceBus()
 
 app.MapHealthChecks("/health");
 ```
 
 - **`AddDispatcherOutbox`** fails when an event is more than `MaxDelay` late, 1 minute by default on top of the `PollingInterval`; when the Dispatcher gave up on more than `MaxGivenUp` deliveries, 0 by default; and when the outbox cannot be read. An event that waits for its next attempt after a failure is not late. Change both with `AddDispatcherOutbox(options => options.MaxGivenUp = 10)`.
-- **`AddDispatcherRabbitMq`** fails when RabbitMQ does not answer on the connection of the app.
+- **`AddDispatcherRabbitMq`** and **`AddDispatcherAzureServiceBus`** fail when the broker does not answer on the connection of the app.
 
 A failed check reports `Degraded`, which the endpoint answers with 200: the app still serves its users, and the events wait in the outbox, so a load balancer need not take the app out. Pass `failureStatus: HealthStatus.Unhealthy` for a 503. The data of the outbox check holds the numbers `waiting`, `late_seconds` and `given_up`, never the contents of an event.
 
@@ -720,7 +750,7 @@ builder.Services.AddOpenTelemetry()
 ```
 
 - **A Request** gets a span named after it, such as `CompleteTodo.Command`, with `dispatcher.request.kind` (`command` or `query`) and `dispatcher.outcome`: `success`, `invalid`, `forbidden`, `not_found`, `conflict` or `failed`. Only a failure marks the span as an error, with its exception and `error.type`: a rejection is an answer to the user.
-- **An event** carries the trace in which it was raised: the outbox stores it in the column `TraceParent`, and RabbitMQ in the header `traceparent`. The span of each handler, named after the handler's type, is a child of the span that raised the event, also when it runs later, after a retry, or in another app. With RabbitMQ, a `publish` span and a `receive` span come in between, with the OpenTelemetry messaging tags.
+- **An event** carries the trace in which it was raised: the outbox stores it in the column `TraceParent`, and a message broker in the header or property `traceparent`. The span of each handler, named after the handler's type, is a child of the span that raised the event, also when it runs later, after a retry, or in another app. With a message broker, a `publish` span and a `receive` span come in between, with the OpenTelemetry messaging tags.
 - **The histograms**, in seconds: `dispatcher.request.duration` by Request, kind and outcome; `dispatcher.event.delivery.duration` by event, destination (the handler, or `publisher`) and outcome (`success`, `retry`, `gave_up` or `delivered_elsewhere`); and `dispatcher.event.delivery.delay`, how long an event waited in the outbox before an attempt to deliver it began, the delay it was raised with included.
 
 Like the logs, spans and measurements never hold the contents of a Request or an event.

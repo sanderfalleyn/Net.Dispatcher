@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Net.Dispatcher\Net.Dispatcher.csproj" />
+    <ProjectReference Include="..\..\src\Net.Dispatcher.AzureServiceBus\Net.Dispatcher.AzureServiceBus.csproj" />
     <ProjectReference Include="..\..\src\Net.Dispatcher.Dapper\Net.Dispatcher.Dapper.csproj" />
     <ProjectReference Include="..\..\src\Net.Dispatcher.EntityFrameworkCore\Net.Dispatcher.EntityFrameworkCore.csproj" />
     <ProjectReference Include="..\..\src\Net.Dispatcher.FluentValidation\Net.Dispatcher.FluentValidation.csproj" />

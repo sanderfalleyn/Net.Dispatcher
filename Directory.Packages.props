@@ -10,7 +10,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Dependencies of the packages: the lowest versions they work with, so an app can use any later one. NHibernate 5.5.2 is the first 5.5 without a known vulnerability; RabbitMQ.Client 7.0.0 is the first with the async API. -->
+    <!-- Dependencies of the packages: the lowest versions they work with, so an app can use any later one. NHibernate 5.5.2 is the first 5.5 without a known vulnerability; RabbitMQ.Client 7.0.0 is the first with the async API; Azure.Messaging.ServiceBus 7.20.1 no longer brings compatibility packages. -->
+    <PackageVersion Include="Azure.Messaging.ServiceBus" Version="7.20.1" />
     <PackageVersion Include="FluentValidation" Version="12.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.0" />
     <PackageVersion Include="NHibernate" Version="5.5.2" />

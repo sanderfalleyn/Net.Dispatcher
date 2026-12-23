@@ -16,6 +16,8 @@ docker run -d -p 5672:5672 -e RABBITMQ_DEFAULT_USER=dispatcher -e RABBITMQ_DEFAU
 RABBITMQ_URI=amqp://dispatcher:dispatcher@localhost:5672/ dotnet test
 ```
 
+The Azure Service Bus tests run against a fake in memory. One test runs against a real namespace, or the emulator, at `SERVICEBUS_CONNECTION_STRING`; for the emulator, also set `SERVICEBUS_ADMINISTRATION_CONNECTION_STRING`, with port 5300. CI does not run it: the emulator asks to accept its licence and that of SQL Server.
+
 ## Layout
 
 ```
@@ -30,6 +32,7 @@ src/Net.Dispatcher.Dapper/                 WithDapper and DbSession, and its out
 src/Net.Dispatcher.NHibernate/             WithNHibernate, and its outbox
 src/Net.Dispatcher.FluentValidation/       WithFluentValidation
 src/Net.Dispatcher.RabbitMQ/               WithRabbitMq: events through RabbitMQ
+src/Net.Dispatcher.AzureServiceBus/        WithAzureServiceBus: events through Azure Service Bus
   README.md                                each package's readme on nuget.org; the core's is the README of the repository
   PublicAPI.Shipped.txt                    each package's public API of the released versions
   PublicAPI.Unshipped.txt                  public API changed since the last release

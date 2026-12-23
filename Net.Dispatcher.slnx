@@ -4,6 +4,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Net.Dispatcher/Net.Dispatcher.csproj" />
+    <Project Path="src/Net.Dispatcher.AzureServiceBus/Net.Dispatcher.AzureServiceBus.csproj" />
     <Project Path="src/Net.Dispatcher.Dapper/Net.Dispatcher.Dapper.csproj" />
     <Project Path="src/Net.Dispatcher.EntityFrameworkCore/Net.Dispatcher.EntityFrameworkCore.csproj" />
     <Project Path="src/Net.Dispatcher.FluentValidation/Net.Dispatcher.FluentValidation.csproj" />

@@ -63,7 +63,7 @@ public interface IEventHandler<in TEvent>
     Task HandleAsync(TEvent @event, CancellationToken cancellationToken);
 }
 
-/// <summary>An event as it travels from the app that raised it to its handlers, such as through RabbitMQ.</summary>
+/// <summary>An event as it travels from the app that raised it to its handlers, such as through a message broker.</summary>
 /// <param name="EventId">The id of the event, the same for every handler and every delivery.</param>
 /// <param name="EventType">The name of the event: see <see cref="EventNames.Of"/>.</param>
 /// <param name="Payload">The event as JSON.</param>
