@@ -26,7 +26,10 @@ internal sealed class EventReceiver(IServiceScopeFactory scopes, EventRegistry r
             if (await outbox.ContainsAsync(envelope.EventId, handler, cancellationToken)) return false;
 
             await outbox.AddAsync(
-                [new OutboxMessage(Guid.CreateVersion7(), envelope.EventId, envelope.EventType, envelope.Payload, handler, envelope.UserId, envelope.UserName, envelope.Depth, now, Attempts: 0, NextAttemptAt: now, Error: null)],
+                [new OutboxMessage(Guid.CreateVersion7(), envelope.EventId, envelope.EventType, envelope.Payload, handler, envelope.UserId, envelope.UserName, envelope.Depth, now, Attempts: 0, NextAttemptAt: now, Error: null)
+                {
+                    TraceParent = envelope.TraceParent,
+                }],
                 cancellationToken);
             return true;
         }, cancellationToken);

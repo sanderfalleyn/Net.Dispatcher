@@ -20,11 +20,13 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
 | Option | Default | |
 |---|---|---|
 | `Uri` | Required | Such as `amqp://user:password@host:5672/`; `amqps` for TLS |
-| `Exchange` | `net.dispatcher.events` | The topic exchange; the routing key is the full name of the event's type |
-| `QueuePrefix` | None | Goes before the full name of each handler's type, to name its queue. Give every app its own |
+| `Exchange` | `net.dispatcher.events` | The topic exchange; the routing key is the name of the event: its `[EventName]`, or the full name of its type |
+| `QueuePrefix` | None | Goes before the name of each handler, to name its queue. Give every app its own |
 | `PrefetchCount` | 10 | How many events a queue hands out before they are acknowledged |
 | `RedeliveryDelay` | 5 seconds | How long an event that could not be stored waits before it goes back to its queue |
 
 The instances of one app share its queues, so one of them handles each event; another app, with its own `QueuePrefix`, gets every event too. The queues exist once the app has started for the first time. An event may arrive twice: make a handler safe to repeat.
+
+The trace of a Command travels in the header `traceparent`, so the handlers in another app join it. Give an event that other apps receive an `[EventName]`, and change it with an alias: see [Names](https://github.com/sanderfalleyn/Net.Dispatcher#names). The queue of an old name of a handler is unbound, and what is left in it is still delivered.
 
 It depends on Net.Dispatcher and RabbitMQ.Client 7 or later. More in the [Net.Dispatcher README](https://github.com/sanderfalleyn/Net.Dispatcher#rabbitmq).

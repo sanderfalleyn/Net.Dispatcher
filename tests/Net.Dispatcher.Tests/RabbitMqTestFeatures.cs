@@ -46,3 +46,42 @@ public static class RabbitMqTestFeatures
         }
     }
 }
+
+/// <summary>An event and a handler with names of their own and old names, for aliases through RabbitMQ.</summary>
+public static class RabbitMqNamedTestFeatures
+{
+    public const string NoteSaved = "notes.saved";
+    public const string OldNoteSaved = "notes.old-saved";
+    public const string Keeper = "notes.keeper";
+    public const string OldKeeper = "notes.old-keeper";
+
+    public static IEnumerable<Type> Types => FeatureTypes.NestedIn(typeof(RabbitMqNamedTestFeatures));
+
+    public static class SaveNote
+    {
+        [AllowAnonymous]
+        public sealed record Command(string Id) : ICommand;
+
+        [EventName(NoteSaved, Aliases = [OldNoteSaved])]
+        public sealed record Saved(string Id) : IEvent;
+
+        public sealed class Handler(IEvents events) : ICommandHandler<Command>
+        {
+            public Task HandleAsync(Command command, CancellationToken cancellationToken)
+            {
+                events.Raise(new Saved(command.Id));
+                return Task.CompletedTask;
+            }
+        }
+
+        [EventHandlerName(Keeper, Aliases = [OldKeeper])]
+        public sealed class Keep(Deliveries deliveries, ICurrentUser user) : IEventHandler<Saved>
+        {
+            public Task HandleAsync(Saved @event, CancellationToken cancellationToken)
+            {
+                deliveries.Record(nameof(Saved), @event.Id, user);
+                return Task.CompletedTask;
+            }
+        }
+    }
+}

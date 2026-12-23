@@ -10,6 +10,9 @@ internal sealed class RabbitMqConnection(RabbitMqOptions options) : IAsyncDispos
     public const string UserNameHeader = "net-dispatcher-user-name";
     public const string DepthHeader = "net-dispatcher-depth";
 
+    // The W3C header, which RabbitMQ.Client's own tracing reads and writes as well.
+    public const string TraceParentHeader = "traceparent";
+
     private readonly SemaphoreSlim gate = new(1, 1);
     private IConnection? connection;
 

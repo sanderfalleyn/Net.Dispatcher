@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -109,6 +110,19 @@ public sealed class OutboxProviderTests
         removed.Should().BeTrue();
         removedAgain.Should().BeFalse();
         (await app.OutboxAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task A_row_keeps_the_trace_in_which_its_event_was_raised(string provider)
+    {
+        await using var app = CreateApp(provider, out var clock);
+        using var trace = new Activity("a trace of the test").SetIdFormat(ActivityIdFormat.W3C).Start();
+        await app.Dispatcher.SendAsync(CommandOf(provider, "a"), CancellationToken);
+
+        var claimed = await WithOutboxAsync(app, outbox => outbox.ClaimAsync(10, clock.UtcNow, clock.UtcNow.AddMinutes(5), CancellationToken));
+
+        claimed.Should().ContainSingle().Which.TraceParent.Should().Be(trace.Id);
     }
 
     private static TestApp CreateApp(string provider, out TestClock clock)

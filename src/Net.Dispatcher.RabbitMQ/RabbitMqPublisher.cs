@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using RabbitMQ.Client;
@@ -17,19 +18,31 @@ internal sealed class RabbitMqPublisher(RabbitMqConnection connection, RabbitMqO
     {
         ArgumentNullException.ThrowIfNull(envelope);
 
+        var headers = new Dictionary<string, object?>
+        {
+            [RabbitMqConnection.UserIdHeader] = envelope.UserId,
+            [RabbitMqConnection.UserNameHeader] = envelope.UserName,
+            [RabbitMqConnection.DepthHeader] = envelope.Depth.ToString(CultureInfo.InvariantCulture),
+        };
+        if (envelope.TraceParent is { } traceParent)
+        {
+            headers[RabbitMqConnection.TraceParentHeader] = traceParent;
+        }
+
         var properties = new BasicProperties
         {
             MessageId = envelope.EventId.ToString(),
             Type = envelope.EventType,
             ContentType = "application/json",
             DeliveryMode = DeliveryModes.Persistent,
-            Headers = new Dictionary<string, object?>
-            {
-                [RabbitMqConnection.UserIdHeader] = envelope.UserId,
-                [RabbitMqConnection.UserNameHeader] = envelope.UserName,
-                [RabbitMqConnection.DepthHeader] = envelope.Depth.ToString(CultureInfo.InvariantCulture),
-            },
+            Headers = headers,
         };
+
+        // The Dispatcher's span of this publish, when the app records it.
+        if (Activity.Current is { Kind: ActivityKind.Producer, Source.Name: DispatcherTelemetry.ActivitySourceName } publish)
+        {
+            RabbitMqTelemetry.Tag(publish, "publish", options, envelope);
+        }
 
         // One channel publishes one event at a time.
         await gate.WaitAsync(cancellationToken);

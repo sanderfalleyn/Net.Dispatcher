@@ -18,7 +18,7 @@ internal sealed class DispatcherExceptionHandler(IProblemDetailsService problemD
     }
 
     // As the middleware does by default for an exception that an IExceptionHandler handled, and also for a failure
-    // that LoggingStep has logged already.
+    // that DiagnosticsStep has logged already.
     internal static bool SuppressDiagnostics(ExceptionHandlerSuppressDiagnosticsContext context) =>
         context.ExceptionHandledBy is ExceptionHandledType.ExceptionHandlerService || LoggedExceptions.Contains(context.Exception);
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace Net.Dispatcher.Events;
@@ -14,7 +15,8 @@ internal sealed class EventCollector(
     TimeProvider time,
     IEnumerable<IEventPublisher> publishers) : IEvents
 {
-    private readonly List<IEvent> raised = [];
+    // With the span it was raised in, so the span of its delivery joins that trace.
+    private readonly List<(IEvent Event, string? TraceParent)> raised = [];
     private int? depth;
 
     public void Raise(IEvent @event)
@@ -26,7 +28,7 @@ internal sealed class EventCollector(
         if (depth is not { } current) throw new InvalidOperationException($"{name} was raised outside a Command: raise events from the Handler of a Command, or from an event handler.");
         if (current > options.MaxDepth) throw new InvalidOperationException($"{name} was raised at depth {current}, deeper than MaxDepth ({options.MaxDepth}) allows: events probably raise each other in a loop.");
 
-        raised.Add(@event);
+        raised.Add((@event, Activity.Current?.Id));
     }
 
     /// <summary>Runs one attempt and adds its events to the outbox; returns whether there were any.</summary>
@@ -57,7 +59,7 @@ internal sealed class EventCollector(
         var now = time.GetUtcNow().UtcDateTime;
         var publishes = publishers.Any();
         var messages = new List<OutboxMessage>();
-        foreach (var @event in raised)
+        foreach (var (@event, traceParent) in raised)
         {
             var type = @event.GetType();
             var eventId = Guid.CreateVersion7();
@@ -69,7 +71,10 @@ internal sealed class EventCollector(
             {
                 messages.Add(new OutboxMessage(
                     Guid.CreateVersion7(), eventId, EventNames.Of(type), payload, handler, user.Id, user.Principal.Identity?.Name,
-                    eventDepth, now, Attempts: 0, NextAttemptAt: now, Error: null));
+                    eventDepth, now, Attempts: 0, NextAttemptAt: now, Error: null)
+                {
+                    TraceParent = traceParent,
+                });
             }
         }
 

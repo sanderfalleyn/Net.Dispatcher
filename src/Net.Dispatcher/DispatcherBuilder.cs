@@ -69,7 +69,10 @@ public sealed class DispatcherBuilder
     /// </summary>
     /// <param name="configure">Changes how events are delivered.</param>
     /// <returns>This builder.</returns>
-    /// <exception cref="InvalidOperationException">WithEvents was called already.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// WithEvents was called already, or a name of <see cref="EventNameAttribute"/> or <see cref="EventHandlerNameAttribute"/>
+    /// is invalid or taken by another event or handler; the message lists every problem.
+    /// </exception>
     /// <exception cref="ArgumentException">An option is out of range.</exception>
     public DispatcherBuilder WithEvents(Action<EventOptions>? configure = null)
     {

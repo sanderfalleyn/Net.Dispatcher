@@ -14,7 +14,7 @@ internal sealed record DapperOutboxTable(string Name)
 /// </summary>
 internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table) : IOutbox
 {
-    private const string Columns = "Id, EventId, EventType, Payload, Handler, UserId, UserName, Depth, CreatedAt, Attempts, NextAttemptAt, Error";
+    private const string Columns = "Id, EventId, EventType, Payload, Handler, UserId, UserName, Depth, CreatedAt, Attempts, NextAttemptAt, Error, TraceParent";
 
     public async Task AddAsync(IReadOnlyList<OutboxMessage> messages, CancellationToken cancellationToken)
     {
@@ -22,7 +22,7 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table) :
         foreach (var message in messages)
         {
             await using var command = CreateCommand(
-                $"INSERT INTO {table.Name} ({Columns}) VALUES (@Id, @EventId, @EventType, @Payload, @Handler, @UserId, @UserName, @Depth, @CreatedAt, @Attempts, @NextAttemptAt, @Error)");
+                $"INSERT INTO {table.Name} ({Columns}) VALUES (@Id, @EventId, @EventType, @Payload, @Handler, @UserId, @UserName, @Depth, @CreatedAt, @Attempts, @NextAttemptAt, @Error, @TraceParent)");
             AddParameter(command, "@Id", message.Id);
             AddParameter(command, "@EventId", message.EventId);
             AddParameter(command, "@EventType", message.EventType);
@@ -35,6 +35,7 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table) :
             AddParameter(command, "@Attempts", message.Attempts);
             AddParameter(command, "@NextAttemptAt", message.NextAttemptAt, DbType.DateTime);
             AddParameter(command, "@Error", message.Error);
+            AddParameter(command, "@TraceParent", message.TraceParent);
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
     }
@@ -135,7 +136,10 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table) :
             DateTime.SpecifyKind(reader.GetDateTime(8), DateTimeKind.Utc),
             reader.GetInt32(9),
             reader.IsDBNull(10) ? null : DateTime.SpecifyKind(reader.GetDateTime(10), DateTimeKind.Utc),
-            StringOrNull(reader, 11));
+            StringOrNull(reader, 11))
+        {
+            TraceParent = StringOrNull(reader, 12),
+        };
 
     private static string? StringOrNull(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 }

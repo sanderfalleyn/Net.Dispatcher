@@ -200,7 +200,8 @@ public sealed class EventTests
         await events.App.DeliverEventsAsync();
 
         row.Handler.Should().BeNull();
-        PublisherOf(events).Published.Should().Equal(new EventEnvelope(row.EventId, NameOf<AddNote.NoteAdded>(), """{"Id":"a"}""", "user-1", "Ada", Depth: 1));
+        // The trace it carries is for TelemetryTests.
+        PublisherOf(events).Published.Select(envelope => envelope with { TraceParent = null }).Should().Equal(new EventEnvelope(row.EventId, NameOf<AddNote.NoteAdded>(), """{"Id":"a"}""", "user-1", "Ada", Depth: 1));
         events.Deliveries.All.Should().BeEmpty();
         (await events.App.OutboxAsync()).Should().BeEmpty();
     }

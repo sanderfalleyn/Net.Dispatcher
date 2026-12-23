@@ -36,12 +36,19 @@ public interface IEventHandler<in TEvent>
 
 /// <summary>An event as it travels from the app that raised it to its handlers, such as through RabbitMQ.</summary>
 /// <param name="EventId">The id of the event, the same for every handler and every delivery.</param>
-/// <param name="EventType">The name of its type: see <see cref="EventNames.Of"/>.</param>
+/// <param name="EventType">The name of the event: see <see cref="EventNames.Of"/>.</param>
 /// <param name="Payload">The event as JSON.</param>
 /// <param name="UserId">The id of the user whose Command raised it, or null for an anonymous user.</param>
 /// <param name="UserName">The name of that user, or null.</param>
 /// <param name="Depth">1 for an event of a Command; one more for every event handler in between.</param>
-public sealed record EventEnvelope(Guid EventId, string EventType, string Payload, string? UserId, string? UserName, int Depth);
+public sealed record EventEnvelope(Guid EventId, string EventType, string Payload, string? UserId, string? UserName, int Depth)
+{
+    /// <summary>
+    /// The W3C traceparent of the span that published or received the event, such as "00-4bf9...-00f0...-01", so the
+    /// trace of the Command goes on in its handlers; null when there was none.
+    /// </summary>
+    public string? TraceParent { get; init; }
+}
 
 /// <summary>
 /// One row of the outbox: an event for one handler, or for the publisher when <paramref name="Handler"/> is null.
@@ -49,9 +56,9 @@ public sealed record EventEnvelope(Guid EventId, string EventType, string Payloa
 /// </summary>
 /// <param name="Id">The id of this row.</param>
 /// <param name="EventId">The id of the event.</param>
-/// <param name="EventType">The name of the event's type.</param>
+/// <param name="EventType">The name of the event: see <see cref="EventNames.Of"/>.</param>
 /// <param name="Payload">The event as JSON.</param>
-/// <param name="Handler">The name of the handler's type, or null when the event goes to the <see cref="IEventPublisher"/>.</param>
+/// <param name="Handler">The name of the handler, or null when the event goes to the <see cref="IEventPublisher"/>.</param>
 /// <param name="UserId">The id of the user whose Command raised it.</param>
 /// <param name="UserName">The name of that user.</param>
 /// <param name="Depth">1 for an event of a Command; one more for every event handler in between.</param>
@@ -71,7 +78,14 @@ public sealed record OutboxMessage(
     DateTime CreatedAt,
     int Attempts,
     DateTime? NextAttemptAt,
-    string? Error);
+    string? Error)
+{
+    /// <summary>
+    /// The W3C traceparent of the span in which the event was raised or received, so the span of its delivery joins
+    /// that trace; null when there was none. The outbox stores it in its column TraceParent.
+    /// </summary>
+    public string? TraceParent { get; init; }
+}
 
 /// <summary>
 /// The table of events that wait for delivery. Every transaction provider of the Net.Dispatcher packages has one, which
@@ -87,7 +101,7 @@ public interface IOutbox
 
     /// <summary>Whether a row of this event for this handler is stored, to skip an event that arrives twice.</summary>
     /// <param name="eventId">The id of the event.</param>
-    /// <param name="handler">The name of the handler's type.</param>
+    /// <param name="handler">The name of the handler.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>True when it is stored.</returns>
     Task<bool> ContainsAsync(Guid eventId, string handler, CancellationToken cancellationToken);
@@ -146,7 +160,7 @@ public interface IEventReceiver
 
     /// <summary>Stores <paramref name="envelope"/> for <paramref name="handler"/>, unless it is stored already.</summary>
     /// <param name="envelope">The event.</param>
-    /// <param name="handler">The name of the handler's type: see <see cref="EventNames.Of"/>.</param>
+    /// <param name="handler">The name of the handler: see <see cref="EventNames.Of"/>.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>A task that completes when it is stored.</returns>
     Task ReceiveAsync(EventEnvelope envelope, string handler, CancellationToken cancellationToken);
@@ -184,20 +198,11 @@ public sealed class EventOptions
     }
 }
 
-/// <summary>The names under which events and their handlers are stored and published.</summary>
-public static class EventNames
-{
-    /// <summary>The name of an event or event handler type: its full name, such as "MyApp.Todos.TodoCompleted".</summary>
-    /// <param name="type">The event or handler type.</param>
-    /// <returns>Its name.</returns>
-    public static string Of(Type type)
-    {
-        ArgumentNullException.ThrowIfNull(type);
-        return type.FullName ?? throw new ArgumentException($"{type} has no full name.", nameof(type));
-    }
-}
-
 /// <summary>An event handler of the app, with the events it handles.</summary>
-/// <param name="Handler">The name of the handler's type.</param>
-/// <param name="Events">The names of the event types it handles.</param>
-public sealed record EventSubscription(string Handler, IReadOnlyList<string> Events);
+/// <param name="Handler">The name of the handler: see <see cref="EventNames.Of"/>.</param>
+/// <param name="Events">The names of the events it handles, their aliases included: a broker brings it the events published under any of them.</param>
+public sealed record EventSubscription(string Handler, IReadOnlyList<string> Events)
+{
+    /// <summary>The names the handler had before, from <see cref="EventHandlerNameAttribute.Aliases"/>.</summary>
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+}

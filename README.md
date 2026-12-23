@@ -7,7 +7,7 @@ A dispatcher for Blazor Server apps and Web APIs that put every use case in a Fe
 - runs its validators, such as FluentValidation Validators, and validation providers of your own;
 - runs a Command in a transaction of the database library you choose, saves and commits it: EF Core, Dapper or NHibernate;
 - stores the events a Command raises in an outbox, in its transaction, and delivers them to their handlers after the commit: in the app, or through RabbitMQ;
-- logs the name and duration of every Request, never its contents.
+- logs the name and duration of every Request, never its contents, and reports traces and metrics for OpenTelemetry, whose trace goes on in the handlers of its events.
 
 The app refuses to start when a Request has no Handler, more than one, or no authorization attribute (unless a provider of your own authorizes instead).
 
@@ -324,6 +324,25 @@ public sealed class AwardPoints(AppDbContext db, ICurrentUser user) : IEventHand
 | `LockDuration` | 5 minutes | How long a claimed row stays claimed |
 | `MaxDepth` | 10 | How deep events may raise each other |
 
+### Names
+
+The outbox stores an event under its name, and RabbitMQ routes it by that name. The rows of an event handler, and its queue, carry the name of the handler. By default a name is the full name of the type, such as `MyApp.Todos.TodoCompleted`: rename or move the type, and the rows that still wait no longer match it. Give an event or a handler a name of its own, and its type can change freely:
+
+```csharp
+[EventName("todos.completed")]
+public sealed record TodoCompleted(int TodoId) : IEvent;
+
+[EventHandlerName("points.award")]
+public sealed class AwardPoints(AppDbContext db, ICurrentUser user) : IEventHandler<TodoCompleted>
+```
+
+A name has at most 255 bytes, and no `*` or `#`, which RabbitMQ reads as wildcards. The app refuses to start when two events, or two handlers, share a name.
+
+To change a name, keep the old one as an alias: `[EventName("todos.done", Aliases = ["todos.completed"])]`. An event stored or published under an alias is still delivered. A first `[EventName]` changes the name too, from the full name of the type: keep that as an alias, such as `Aliases = ["MyApp.Todos.TodoCompleted"]`. Handlers work the same way, with `[EventHandlerName("points.grant", Aliases = ["points.award"])]`. With RabbitMQ:
+
+- Change the name of an event first in the apps that receive it, with the old name as an alias, and only then in the app that publishes it: an event published under a name that no queue is bound to is lost.
+- A handler with a new name gets a new queue. The queue of each alias is unbound from the handler's events, and what is left in it is still delivered: delete that queue once it is empty, and remove the alias.
+
 ### The outbox table
 
 Every transaction provider stores the outbox in its own database, in the transaction of its Commands. The app refuses to start when `WithEvents` has no outbox.
@@ -348,7 +367,8 @@ CREATE TABLE DispatcherOutbox (
     CreatedAt datetime2 NOT NULL,
     Attempts int NOT NULL,
     NextAttemptAt datetime2 NULL,
-    Error nvarchar(2000) NULL
+    Error nvarchar(2000) NULL,
+    TraceParent nvarchar(100) NULL
 );
 CREATE INDEX IX_DispatcherOutbox_NextAttemptAt ON DispatcherOutbox (NextAttemptAt);
 CREATE INDEX IX_DispatcherOutbox_EventId_Handler ON DispatcherOutbox (EventId, Handler);
@@ -373,10 +393,10 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
     });
 ```
 
-The outbox then holds one row per event. The Dispatcher publishes it to the durable topic exchange `net.dispatcher.events`, with the full name of the event's type as the routing key, and removes the row once RabbitMQ confirms it. Each event handler of the app gets a durable queue of its own: `QueuePrefix` and the full name of its type, bound to the events it handles. What arrives there goes into the outbox, and from there to the handler, as without RabbitMQ: the outbox retries a failed handler, not RabbitMQ.
+The outbox then holds one row per event. The Dispatcher publishes it to the durable topic exchange `net.dispatcher.events`, with the name of the event as the routing key, and removes the row once RabbitMQ confirms it. Each event handler of the app gets a durable queue of its own: `QueuePrefix` and the name of the handler, bound to the events it handles, under their aliases too. What arrives there goes into the outbox, and from there to the handler, as without RabbitMQ: the outbox retries a failed handler, not RabbitMQ.
 
 - The instances of one app share its queues, so one of them handles each event. Another app on the same exchange, with its own `QueuePrefix`, gets every event too.
-- The body is the event as JSON. The event's id is the message id, and the user and the depth travel in headers. Another app reads the event into a type with the same full name.
+- The body is the event as JSON. The event's id is the message id; the user, the depth and the trace travel in headers. Another app reads the event into a type with the same name: give the event an `[EventName]`, and each app a type of its own.
 - RabbitMQ may bring an event twice; the second one is skipped while the first waits in the outbox. Once its handler ran, a late duplicate runs it again: make such a handler safe to repeat.
 - The queues exist once the app has started for the first time: an event published before then does not reach them.
 - A message that is no event of Net.Dispatcher is rejected, and goes to the dead-letter exchange of its queue, if it has one.
@@ -510,7 +530,7 @@ For this, the Command has settable properties instead of a positional constructo
 
 Every Request runs through these steps, outermost first:
 
-1. **Logging**: name, duration and outcome.
+1. **Diagnostics**: a log, a span and a measurement, with name, duration and outcome.
 2. **Authorization**: the provider, by default the `[Authorize]` policies and roles or `[AllowAnonymous]`, then every `IRequestAuthorizer<TRequest>`.
 3. **Validation**: every `IRequestValidator<TRequest>`, FluentValidation Validators included, and every `IValidationProvider`.
 4. **Transaction**: for a Command, through the provider you chose; its events go into the outbox in that transaction.
@@ -537,6 +557,31 @@ builder.Services.AddDispatcher(typeof(Program).Assembly, options => options.AddS
 ```
 
 It runs after authorization and validation, and inside the transaction of a Command.
+
+## Tracing and metrics
+
+The Dispatcher reports a span of every Request and of every delivery of an event, and three histograms, for OpenTelemetry. Without a listener they cost next to nothing. Add them where you set up OpenTelemetry:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(DispatcherTelemetry.ActivitySourceName))
+    .WithMetrics(metrics => metrics.AddMeter(DispatcherTelemetry.MeterName));
+```
+
+- **A Request** gets a span named after it, such as `CompleteTodo.Command`, with `dispatcher.request.kind` (`command` or `query`) and `dispatcher.outcome`: `success`, `invalid`, `forbidden`, `not_found` or `failed`. Only a failure marks the span as an error, with its exception and `error.type`: a rejection is an answer to the user.
+- **An event** carries the trace in which it was raised: the outbox stores it in the column `TraceParent`, and RabbitMQ in the header `traceparent`. The span of each handler, named after the handler's type, is a child of the span that raised the event, also when it runs later, after a retry, or in another app. With RabbitMQ, a `publish` span and a `receive` span come in between, with the OpenTelemetry messaging tags.
+- **The histograms**, in seconds: `dispatcher.request.duration` by Request, kind and outcome; `dispatcher.event.delivery.duration` by event, destination (the handler, or `publisher`) and outcome (`success`, `retry`, `gave_up` or `delivered_elsewhere`); and `dispatcher.event.delivery.delay`, how long an event waited in the outbox before an attempt to deliver it began.
+
+Like the logs, spans and measurements never hold the contents of a Request or an event.
+
+## Upgrading from 0.5
+
+0.6 adds the column `TraceParent` to the outbox, so traces go on in the event handlers. Until the table has it, storing an event fails:
+
+- **EF Core**: add a migration.
+- **Dapper and NHibernate**: `ALTER TABLE DispatcherOutbox ADD TraceParent nvarchar(100) NULL;`, or `SchemaUpdate` for NHibernate.
+
+The rows that already wait are delivered as before, outside a trace. An `[EventName]` or `[EventHandlerName]` on a type that already has rows or a queue changes its name: keep the full name of its type as an alias, as [Names](#names) shows.
 
 ## Upgrading from 0.1
 

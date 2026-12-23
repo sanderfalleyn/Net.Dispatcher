@@ -22,6 +22,6 @@ public sealed class Handler(DbSession session) : ICommandHandler<Command>
 }
 ```
 
-For the events of `WithEvents`, create the table `DispatcherOutbox` with the script in the [Net.Dispatcher README](https://github.com/sanderfalleyn/Net.Dispatcher#the-outbox-table); the events of a Command are inserted in its transaction. `WithDapperOutboxTable("dispatcher.Outbox")` chooses another table. The SQL works in SQL Server, PostgreSQL, MySQL and SQLite.
+For the events of `WithEvents`, create the table `DispatcherOutbox` with the script in the [Net.Dispatcher README](https://github.com/sanderfalleyn/Net.Dispatcher#the-outbox-table); the events of a Command are inserted in its transaction. A table of 0.5 needs the column `TraceParent`: see [Upgrading from 0.5](https://github.com/sanderfalleyn/Net.Dispatcher#upgrading-from-05). `WithDapperOutboxTable("dispatcher.Outbox")` chooses another table. The SQL works in SQL Server, PostgreSQL, MySQL and SQLite.
 
 It works with any ADO.NET `DbConnection` and depends on nothing but Net.Dispatcher: add Dapper to your app yourself. More in the [Net.Dispatcher README](https://github.com/sanderfalleyn/Net.Dispatcher#readme).

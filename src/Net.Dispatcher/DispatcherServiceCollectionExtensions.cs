@@ -88,6 +88,10 @@ public static class DispatcherServiceCollectionExtensions
         services.AddScoped(typeof(IAuthorizationProvider), options.AuthorizationProvider ?? typeof(AttributeAuthorization));
         services.AddScoped<ITransactionProvider, NoTransactions>();
 
+        // Spans need no service; the histograms are on a meter of the app's IMeterFactory.
+        services.AddMetrics();
+        services.TryAddSingleton<DispatcherMetrics>();
+
         // Events: inert until WithEvents.
         var eventRegistry = new EventRegistry();
         var eventOptions = new EventOptions();
@@ -102,7 +106,7 @@ public static class DispatcherServiceCollectionExtensions
         services.AddScoped<IEvents>(provider => provider.GetRequiredService<EventCollector>());
 
         // Pipeline steps, outermost first: the built-in ones, then the app's own.
-        services.AddScoped(typeof(IPipelineStep<,>), typeof(LoggingStep<,>));
+        services.AddScoped(typeof(IPipelineStep<,>), typeof(DiagnosticsStep<,>));
         services.AddScoped(typeof(IPipelineStep<,>), typeof(AuthorizationStep<,>));
         services.AddScoped(typeof(IPipelineStep<,>), typeof(ValidationStep<,>));
         services.AddScoped(typeof(IPipelineStep<,>), typeof(TransactionStep<,>));

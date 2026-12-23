@@ -3,40 +3,58 @@ namespace Net.Dispatcher.Events;
 /// <summary>The event types and event handlers of the app, found by WithEvents among the types of AddDispatcher.</summary>
 internal sealed class EventRegistry
 {
+    // By name and by alias.
     private readonly Dictionary<string, Type> eventTypes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Type> handlerTypes = new(StringComparer.Ordinal);
     private readonly Dictionary<Type, List<Type>> handlersByEvent = [];
+    private readonly List<Type> handlers = [];
 
     public bool IsEnabled { get; private set; }
 
-    public IReadOnlyCollection<Type> HandlerTypes => handlerTypes.Values;
+    public IReadOnlyList<Type> HandlerTypes => handlers;
 
     public IReadOnlyList<EventSubscription> Subscriptions { get; private set; } = [];
 
+    /// <exception cref="InvalidOperationException">A name is invalid, or two events or two handlers share a name; the message lists every problem.</exception>
     public void Enable(IEnumerable<Type> types)
     {
+        var problems = new List<string>();
         foreach (var type in types)
         {
+            problems.AddRange(EventNames.ProblemsOf(type));
             if (typeof(IEvent).IsAssignableFrom(type))
             {
-                eventTypes[EventNames.Of(type)] = type;
+                Register(eventTypes, type, "events", problems);
             }
 
-            foreach (var eventType in EventsHandledBy(type))
+            var handled = EventsHandledBy(type).ToList();
+            if (handled is []) continue;
+
+            Register(handlerTypes, type, "event handlers", problems);
+            handlers.Add(type);
+            foreach (var eventType in handled)
             {
-                eventTypes[EventNames.Of(eventType)] = eventType;
-                handlerTypes[EventNames.Of(type)] = type;
-                if (!handlersByEvent.TryGetValue(eventType, out var handlers))
+                // The event may come from another assembly, outside the types of AddDispatcher.
+                problems.AddRange(EventNames.ProblemsOf(eventType));
+                Register(eventTypes, eventType, "events", problems);
+                if (!handlersByEvent.TryGetValue(eventType, out var handlersOfEvent))
                 {
-                    handlers = [];
-                    handlersByEvent[eventType] = handlers;
+                    handlersOfEvent = [];
+                    handlersByEvent[eventType] = handlersOfEvent;
                 }
 
-                handlers.Add(type);
+                handlersOfEvent.Add(type);
             }
         }
 
-        Subscriptions = [.. handlerTypes.Values.Select(handler => new EventSubscription(EventNames.Of(handler), [.. EventsHandledBy(handler).Select(EventNames.Of)]))];
+        if (problems is not []) throw new InvalidOperationException($"The Dispatcher cannot start:{Environment.NewLine}{string.Join(Environment.NewLine, problems.Distinct(StringComparer.Ordinal).Select(problem => $"- {problem}"))}");
+
+        Subscriptions = [.. handlers.Select(handler => new EventSubscription(
+            EventNames.Of(handler),
+            [.. EventsHandledBy(handler).SelectMany(EventNames.AllOf).Distinct(StringComparer.Ordinal)])
+        {
+            Aliases = EventNames.AliasesOf(handler),
+        })];
         IsEnabled = true;
     }
 
@@ -45,11 +63,29 @@ internal sealed class EventRegistry
             .Where(contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IEventHandler<>))
             .Select(contract => contract.GetGenericArguments()[0]);
 
-    public IReadOnlyList<Type> HandlersOf(Type eventType) => handlersByEvent.TryGetValue(eventType, out var handlers) ? handlers : [];
+    public IReadOnlyList<Type> HandlersOf(Type eventType) => handlersByEvent.TryGetValue(eventType, out var handlersOfEvent) ? handlersOfEvent : [];
 
     public Type EventType(string name) =>
-        eventTypes.TryGetValue(name, out var type) ? type : throw new InvalidOperationException($"This app has no event type {name}.");
+        eventTypes.TryGetValue(name, out var type) ? type : throw new InvalidOperationException($"This app has no event {name}.");
 
     public Type HandlerType(string name) =>
         handlerTypes.TryGetValue(name, out var type) ? type : throw new InvalidOperationException($"This app has no event handler {name}.");
+
+    public Type? FindHandlerType(string name) => handlerTypes.GetValueOrDefault(name);
+
+    // A name or alias that another type has already is a problem: the outbox and the broker could not tell them apart.
+    private static void Register(Dictionary<string, Type> known, Type type, string kind, List<string> problems)
+    {
+        foreach (var name in EventNames.AllOf(type).Where(name => !string.IsNullOrWhiteSpace(name)))
+        {
+            if (known.TryGetValue(name, out var other) && other != type)
+            {
+                problems.Add($"Two {kind} are called \"{name}\": {other.FullName} and {type.FullName}. Give one of them another name with [{(kind is "events" ? "EventName" : "EventHandlerName")}].");
+            }
+            else
+            {
+                known[name] = type;
+            }
+        }
+    }
 }

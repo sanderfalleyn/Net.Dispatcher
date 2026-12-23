@@ -17,6 +17,7 @@ internal sealed class OutboxDelivery(
     EventOptions options,
     TimeProvider time,
     OutboxSignal signal,
+    DispatcherMetrics metrics,
     ILogger<OutboxDelivery> logger)
 {
     private const int MaxErrorLength = 2000;
@@ -41,8 +42,14 @@ internal sealed class OutboxDelivery(
 
     private async Task DeliverAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
+        var destination = message.Handler ?? Telemetry.Publisher;
+        var waited = time.GetUtcNow().UtcDateTime - message.CreatedAt;
+        metrics.DeliveryDelay.Record(Math.Max(waited.TotalSeconds, 0), new TagList { { Telemetry.EventName, message.EventType }, { Telemetry.EventDestination, destination } });
+
+        // The span joins the trace in which the event was raised, also on a later attempt.
+        using var activity = StartActivity(message);
         var started = Stopwatch.GetTimestamp();
-        var destination = message.Handler ?? "the publisher";
+        var logDestination = message.Handler ?? "the publisher";
         try
         {
             if (message.Handler is { } handler)
@@ -51,30 +58,77 @@ internal sealed class OutboxDelivery(
             }
             else
             {
-                await PublishAsync(message, cancellationToken);
+                await PublishAsync(message, activity, cancellationToken);
             }
 
-            EventLog.Delivered(logger, message.EventType, destination, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            var elapsed = Stopwatch.GetElapsedTime(started);
+            EventLog.Delivered(logger, message.EventType, logDestination, elapsed.TotalMilliseconds);
+            Record(activity, message, destination, elapsed, "success", errorType: null);
         }
         catch (DeliveredElsewhereException)
         {
-            EventLog.DeliveredElsewhere(logger, message.EventType, destination);
+            EventLog.DeliveredElsewhere(logger, message.EventType, logDestination);
+            Record(activity, message, destination, Stopwatch.GetElapsedTime(started), "delivered_elsewhere", errorType: null);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
+            var elapsed = Stopwatch.GetElapsedTime(started);
             DateTime? nextAttemptAt = message.Attempts >= options.MaxAttempts ? null : time.GetUtcNow().UtcDateTime + options.RetryDelay(message.Attempts);
             if (nextAttemptAt is { } retryAt)
             {
-                EventLog.Failed(logger, exception, message.EventType, destination, message.Attempts, retryAt);
+                EventLog.Failed(logger, exception, message.EventType, logDestination, message.Attempts, retryAt);
             }
             else
             {
-                EventLog.GaveUp(logger, exception, message.EventType, destination, message.Attempts);
+                EventLog.GaveUp(logger, exception, message.EventType, logDestination, message.Attempts);
             }
+
+            Telemetry.Fail(activity, exception);
+            Record(activity, message, destination, elapsed, nextAttemptAt is null ? "gave_up" : "retry", exception.GetType().FullName);
 
             await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<IOutbox>().FailAsync(message.Id, Describe(exception), nextAttemptAt, cancellationToken);
         }
+    }
+
+    // A handler's span is named like a Request, after its type; a row for the publisher is a "publish".
+    private Activity? StartActivity(OutboxMessage message)
+    {
+        var parent = Telemetry.ParentOf(message.TraceParent);
+        Activity? activity;
+        if (message.Handler is { } handler)
+        {
+            var name = registry.FindHandlerType(handler) is { } handlerType ? RequestNames.Of(handlerType) : handler;
+            activity = Telemetry.Source.StartActivity(name, ActivityKind.Consumer, parent);
+            activity?.SetTag(Telemetry.EventHandler, handler);
+        }
+        else
+        {
+            activity = Telemetry.Source.StartActivity($"publish {message.EventType}", ActivityKind.Producer, parent);
+        }
+
+        activity?.SetTag(Telemetry.EventName, message.EventType);
+        activity?.SetTag(Telemetry.EventId, message.EventId.ToString());
+        activity?.SetTag(Telemetry.EventAttempt, message.Attempts);
+        return activity;
+    }
+
+    private void Record(Activity? activity, OutboxMessage message, string destination, TimeSpan elapsed, string outcome, string? errorType)
+    {
+        activity?.SetTag(Telemetry.Outcome, outcome);
+
+        var tags = new TagList
+        {
+            { Telemetry.EventName, message.EventType },
+            { Telemetry.EventDestination, destination },
+            { Telemetry.Outcome, outcome },
+        };
+        if (errorType is not null)
+        {
+            tags.Add(Telemetry.ErrorType, errorType);
+        }
+
+        metrics.DeliveryDuration.Record(elapsed.TotalSeconds, tags);
     }
 
     private async Task RunHandlerAsync(OutboxMessage message, string handlerName, CancellationToken cancellationToken)
@@ -110,14 +164,19 @@ internal sealed class OutboxDelivery(
         }
     }
 
-    private async Task PublishAsync(OutboxMessage message, CancellationToken cancellationToken)
+    private async Task PublishAsync(OutboxMessage message, Activity? activity, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var publisher = services.GetService<IEventPublisher>() ?? throw new InvalidOperationException($"{message.EventType} is waiting for a publisher, and the Dispatcher has none.");
 
         // Another instance may have published it too; the receiving side skips an event it has stored already.
-        await publisher.PublishAsync(new EventEnvelope(message.EventId, message.EventType, message.Payload, message.UserId, message.UserName, message.Depth), cancellationToken);
+        // Without a span of its own, the event still carries the trace it was raised in.
+        var envelope = new EventEnvelope(message.EventId, message.EventType, message.Payload, message.UserId, message.UserName, message.Depth)
+        {
+            TraceParent = activity?.Id ?? message.TraceParent,
+        };
+        await publisher.PublishAsync(envelope, cancellationToken);
         await services.GetRequiredService<IOutbox>().RemoveAsync(message.Id, cancellationToken);
     }
 

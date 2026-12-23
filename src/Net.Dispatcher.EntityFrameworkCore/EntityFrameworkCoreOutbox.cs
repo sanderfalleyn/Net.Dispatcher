@@ -28,6 +28,7 @@ public static class OutboxModelBuilderExtensions
             entity.Property(message => message.UserId).HasMaxLength(450);
             entity.Property(message => message.UserName).HasMaxLength(256);
             entity.Property(message => message.Error).HasMaxLength(2000);
+            entity.Property(message => message.TraceParent).HasMaxLength(100);
             entity.HasIndex(message => message.NextAttemptAt);
             entity.HasIndex(message => new { message.EventId, message.Handler });
         });

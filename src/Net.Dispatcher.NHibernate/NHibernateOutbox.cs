@@ -45,6 +45,7 @@ public static class OutboxConfigurationExtensions
             map.Property(row => row.Attempts, property => property.NotNullable(true));
             map.Property(row => row.NextAttemptAt, property => property.Index($"IX_{table}_NextAttemptAt"));
             map.Property(row => row.Error, property => property.Length(2000));
+            map.Property(row => row.TraceParent, property => property.Length(100));
         });
         configuration.AddMapping(mapper.CompileMappingFor([typeof(NHibernateOutboxRow)]));
         return configuration;
@@ -78,6 +79,8 @@ internal sealed class NHibernateOutboxRow
 
     public string? Error { get; set; }
 
+    public string? TraceParent { get; set; }
+
     public static NHibernateOutboxRow From(OutboxMessage message) =>
         new()
         {
@@ -93,12 +96,16 @@ internal sealed class NHibernateOutboxRow
             Attempts = message.Attempts,
             NextAttemptAt = message.NextAttemptAt,
             Error = message.Error,
+            TraceParent = message.TraceParent,
         };
 
     public OutboxMessage ToMessage() =>
         new(
             Id, EventId, EventType, Payload, Handler, UserId, UserName, Depth, DateTime.SpecifyKind(CreatedAt, DateTimeKind.Utc), Attempts,
-            NextAttemptAt is { } next ? DateTime.SpecifyKind(next, DateTimeKind.Utc) : null, Error);
+            NextAttemptAt is { } next ? DateTime.SpecifyKind(next, DateTimeKind.Utc) : null, Error)
+        {
+            TraceParent = TraceParent,
+        };
 }
 
 /// <summary>The outbox in the session: rows are saved with the changes of the Command, when the Dispatcher flushes.</summary>
