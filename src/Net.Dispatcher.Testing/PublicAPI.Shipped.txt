@@ -1,4 +1,8 @@
 #nullable enable
+Net.Dispatcher.Testing.FakeCachedResponses
+Net.Dispatcher.Testing.FakeCachedResponses.FakeCachedResponses() -> void
+Net.Dispatcher.Testing.FakeCachedResponses.Forget(params System.Collections.Generic.IEnumerable<string!>! tags) -> void
+Net.Dispatcher.Testing.FakeCachedResponses.Forgotten.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Net.Dispatcher.Testing.FakeCurrentUser
 Net.Dispatcher.Testing.FakeCurrentUser.FakeCurrentUser(System.Security.Claims.ClaimsPrincipal! principal) -> void
 Net.Dispatcher.Testing.FakeCurrentUser.Id.get -> string?

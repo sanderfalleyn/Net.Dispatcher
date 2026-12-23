@@ -14,6 +14,7 @@ Net.Dispatcher.DispatcherBuilder.WithValidation<TProvider>() -> Net.Dispatcher.D
 Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions
 Net.Dispatcher.DispatcherHealthChecksBuilderExtensions
 Net.Dispatcher.DispatcherOptions
+Net.Dispatcher.DispatcherOptions.AddAssembly(System.Reflection.Assembly! assembly) -> Net.Dispatcher.DispatcherOptions!
 Net.Dispatcher.DispatcherOptions.AddStep(System.Type! stepType) -> Net.Dispatcher.DispatcherOptions!
 Net.Dispatcher.DispatcherOptions.AuthorizeWith<TProvider>() -> Net.Dispatcher.DispatcherOptions!
 Net.Dispatcher.DispatcherOptions.DispatcherOptions() -> void
@@ -101,6 +102,12 @@ Net.Dispatcher.HandledCommand.Response.get -> string?
 Net.Dispatcher.HandledCommand.Response.init -> void
 Net.Dispatcher.IAuthorizationProvider
 Net.Dispatcher.IAuthorizationProvider.IsAllowedAsync<TRequest>(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+Net.Dispatcher.ICachedRequest
+Net.Dispatcher.ICachedRequest.CacheFor.get -> System.TimeSpan
+Net.Dispatcher.ICachedRequest.CacheTags.get -> System.Collections.Generic.IEnumerable<string!>!
+Net.Dispatcher.ICachedRequest.IsSameForEveryUser.get -> bool
+Net.Dispatcher.ICachedResponses
+Net.Dispatcher.ICachedResponses.Forget(params System.Collections.Generic.IEnumerable<string!>! tags) -> void
 Net.Dispatcher.ICommand
 Net.Dispatcher.ICommand<TResponse>
 Net.Dispatcher.ICommandHandler<TCommand, TResponse>

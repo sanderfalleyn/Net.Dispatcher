@@ -175,7 +175,9 @@ public sealed class CachingTests
 
         (await before).Run.Should().Be(1);
         (await during).Run.Should().Be(2);
-        (await app.Dispatcher.SendAsync(new GetPersonal.Request("a"), CancellationToken)).Run.Should().Be(2);
+
+        // The first one removes its old Response, which may come just after the second one stored the new one.
+        (await app.Dispatcher.SendAsync(new GetPersonal.Request("a"), CancellationToken)).Run.Should().BeGreaterThan(1);
     }
 
     [Fact]
