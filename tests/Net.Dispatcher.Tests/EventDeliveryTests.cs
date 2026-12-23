@@ -221,21 +221,21 @@ public sealed class EventDeliveryTests
     public async Task An_event_that_another_instance_delivered_is_left()
     {
         var outbox = OutboxWith("a");
-        outbox.RemoveAsync(default, default).ReturnsForAnyArgs(false);
+        outbox.RemoveAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(false);
         await using var events = EventApp.Create(more: (dispatcher, _) => dispatcher.Services.Replace(ServiceDescriptor.Scoped(_ => outbox)));
 
         await events.App.DeliverEventsAsync();
 
         events.Deliveries.All.Should().BeEmpty();
-        await outbox.DidNotReceiveWithAnyArgs().FailAsync(default, default!, default, default);
+        await outbox.DidNotReceive().FailAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task A_failure_that_cannot_be_recorded_does_not_hold_up_the_other_events()
     {
         var outbox = OutboxWith("a", "b");
-        outbox.RemoveAsync(default, default).ReturnsForAnyArgs(true);
-        outbox.FailAsync(default, default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("The database is down."));
+        outbox.RemoveAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
+        outbox.FailAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("The database is down."));
         await using var events = EventApp.Create(more: (dispatcher, _) => dispatcher.Services.Replace(ServiceDescriptor.Scoped(_ => outbox)));
         events.Failures.Work = (subject, _, _) => subject is "a" ? throw new InvalidOperationException("Failed.") : Task.CompletedTask;
 
@@ -274,7 +274,7 @@ public sealed class EventDeliveryTests
         IReadOnlyList<OutboxMessage> due = [.. subjects.Select(subject => new OutboxMessage(
             Guid.NewGuid(), Guid.NewGuid(), EventNames.Of(typeof(DoWork.WorkAsked)), $$"""{"Id":"{{subject}}"}""", "work", UserId: null, UserName: null, Depth: 1, DateTime.UtcNow, Attempts: 1, DateTime.UtcNow, Error: null))];
         var outbox = Substitute.For<IOutbox>();
-        outbox.ClaimAsync(default, default, default, default).ReturnsForAnyArgs(Task.FromResult(due), Task.FromResult<IReadOnlyList<OutboxMessage>>([]));
+        outbox.ClaimAsync(Arg.Any<int>(), Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(due), Task.FromResult<IReadOnlyList<OutboxMessage>>([]));
         return outbox;
     }
 

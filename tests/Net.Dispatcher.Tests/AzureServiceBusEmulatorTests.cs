@@ -208,6 +208,9 @@ public sealed class AzureServiceBusEmulatorTests : IAsyncDisposable
                     options.AdministrationConnectionString = administrationConnectionString;
                     options.Topic = topic;
                     options.SubscriptionPrefix = "app.";
+
+                    // The most that the emulator allows; Azure itself allows 2000.
+                    options.MaxDeliveryCount = 10;
                     configure?.Invoke(options);
                 });
             dispatcher.Services.AddSingleton(deliveries);

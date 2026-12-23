@@ -86,7 +86,8 @@ public sealed class AzureServiceBusOptions
 
     /// <summary>
     /// How often a subscription that the app creates brings an event that could not be stored, before it goes to the
-    /// dead-letter queue; default 1000, which takes hours. Azure's own default is 10.
+    /// dead-letter queue; default 1000, which takes hours. Azure's own default is 10, which is also the most that the
+    /// emulator allows.
     /// </summary>
     public int MaxDeliveryCount { get; set; } = 1000;
 

@@ -27,7 +27,7 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
 | `CreateEntities` | `true` | Whether the app creates the topic, the subscriptions and the rules that do not exist |
 | `MaxConcurrentCalls` | 1 | How many events of one subscription the app stores at the same time |
 | `RedeliveryDelay` | 30 seconds | How long an event that could not be stored waits before it goes back to its subscription |
-| `MaxDeliveryCount` | 1000 | How often a subscription that the app creates brings such an event, before it goes to the dead-letter queue |
+| `MaxDeliveryCount` | 1000 | How often a subscription that the app creates brings such an event, before it goes to the dead-letter queue. The emulator allows at most 10 |
 | `ConfigureClient` | None | Changes the `ServiceBusClientOptions`, such as the transport |
 | `AdministrationConnectionString` | None | For the emulator, which creates topics and subscriptions on another port |
 
@@ -37,6 +37,17 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
 - **The instances of one app share its subscriptions**, so one of them handles each event; another app, with its own `SubscriptionPrefix`, gets every event too. An app publishes its first event only once its own subscriptions exist; those of another app exist once that one has started for the first time.
 - **An event may arrive twice**: add [the inbox table](https://github.com/sanderfalleyn/Net.Dispatcher#the-inbox-table) to your database, and the second one is skipped.
 - **An event is as large as its tier allows**: 256 KB in Standard. A larger one stays in the outbox until the Dispatcher gives it up.
+
+With the [emulator](https://learn.microsoft.com/azure/service-bus-messaging/overview-emulator) on your own machine:
+
+```csharp
+.WithAzureServiceBus(options =>
+{
+    options.ConnectionString = "Endpoint=sb://localhost;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;";
+    options.AdministrationConnectionString = "Endpoint=sb://localhost:5300;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;";
+    options.MaxDeliveryCount = 10;
+});
+```
 
 The trace of a Command travels in the property `traceparent`, so the handlers in another app join it. Give an event that other apps receive an `[EventName]`, and change it with an alias: see [Names](https://github.com/sanderfalleyn/Net.Dispatcher#names). The subscription of an old name of a handler gets no new events, and what is left in it is still delivered.
 
