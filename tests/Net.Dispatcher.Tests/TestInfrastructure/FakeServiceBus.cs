@@ -29,6 +29,9 @@ public sealed class FakeServiceBus
 
     public List<string> Topics { get; } = [];
 
+    /// <summary>What a processor cancels when it stops.</summary>
+    public CancellationTokenSource Stopping { get; } = new();
+
     /// <summary>How many calls went to the administration.</summary>
     public int AdministrationCalls { get; set; }
 
@@ -65,7 +68,7 @@ public sealed class FakeServiceBus
                 subject: message.Subject,
                 contentType: message.ContentType,
                 properties: message.ApplicationProperties);
-            await processor.DeliverAsync(new ProcessMessageEventArgs(received, new FakeReceiver(this, subscription), TestContext.Current.CancellationToken));
+            await processor.DeliverAsync(new ProcessMessageEventArgs(received, new FakeReceiver(this, subscription), Stopping.Token));
         }
     }
 
@@ -114,7 +117,11 @@ public sealed class FakeServiceBus
 
     private sealed class FakeReceiver(FakeServiceBus bus, string subscription) : ServiceBusReceiver
     {
-        public override Task CompleteMessageAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken = default) => Settle(message, "completed");
+        public override Task CompleteMessageAsync(ServiceBusReceivedMessage message, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Settle(message, "completed");
+        }
 
         public override Task AbandonMessageAsync(ServiceBusReceivedMessage message, IDictionary<string, object>? propertiesToModify = null, CancellationToken cancellationToken = default) => Settle(message, "abandoned");
 

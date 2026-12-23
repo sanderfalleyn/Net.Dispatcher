@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -24,10 +25,14 @@ internal sealed class RabbitMqConsumerService(
     private const ushort NotFound = 404;
     private static readonly TimeSpan reconnectDelay = TimeSpan.FromSeconds(5);
     private readonly List<IChannel> channels = [];
+    private readonly ConcurrentDictionary<Task, bool> receiving = new();
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await base.StopAsync(cancellationToken);
+
+        // An event that is being stored is acknowledged first: otherwise RabbitMQ brings it again after a restart.
+        await Task.WhenAll(receiving.Keys).WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         foreach (var channel in channels)
         {
             await channel.DisposeAsync();
@@ -106,7 +111,19 @@ internal sealed class RabbitMqConsumerService(
         await channel.BasicQosAsync(prefetchSize: 0, options.PrefetchCount, global: false, stoppingToken);
 
         var consumer = new AsyncEventingBasicConsumer(channel);
-        consumer.ReceivedAsync += (_, delivery) => ReceiveAsync(channel, handler, delivery, stoppingToken);
+        consumer.ReceivedAsync += async (_, delivery) =>
+        {
+            var receive = ReceiveAsync(channel, handler, delivery, stoppingToken);
+            receiving.TryAdd(receive, true);
+            try
+            {
+                await receive;
+            }
+            finally
+            {
+                receiving.TryRemove(receive, out var _);
+            }
+        };
         await channel.BasicConsumeAsync(queue, autoAck: false, consumer, stoppingToken);
     }
 
@@ -146,7 +163,9 @@ internal sealed class RabbitMqConsumerService(
         {
             // The handler's span joins this trace, as a child of this span when there is one.
             await receiver.ReceiveAsync(envelope with { TraceParent = activity?.Id ?? envelope.TraceParent }, handler, stoppingToken);
-            await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, stoppingToken);
+
+            // It is stored: also when the app stops right now.
+            await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, CancellationToken.None);
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {

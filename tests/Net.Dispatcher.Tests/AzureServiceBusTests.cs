@@ -125,6 +125,20 @@ public sealed class AzureServiceBusTests
     }
 
     [Fact]
+    public async Task An_event_that_was_stored_while_the_app_stops_does_not_come_back()
+    {
+        var receiver = Substitute.For<IEventReceiver>();
+        receiver.Subscriptions.Returns([new EventSubscription(Keeper, [NoteSaved])]);
+        receiver.ReceiveAsync(Arg.Any<EventEnvelope>(), Keeper, Arg.Any<CancellationToken>()).Returns(_ => bus.Stopping.CancelAsync());
+        await using var app = CreateApp(RabbitMqNamedTestFeatures.Types, more: dispatcher => dispatcher.Services.Replace(ServiceDescriptor.Singleton(receiver)));
+        await StartAsync(app, subscriptions: 1);
+
+        await bus.SendAsync(EventMessage(NoteSaved, """{"Id":"a"}"""));
+
+        bus.SettledMessages.Should().ContainSingle().Which.How.Should().Be("completed");
+    }
+
+    [Fact]
     public async Task The_trace_of_a_command_goes_on_through_the_topic_into_its_handlers()
     {
         using var spans = new SpanRecorder();

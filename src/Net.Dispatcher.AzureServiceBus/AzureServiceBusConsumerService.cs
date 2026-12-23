@@ -116,7 +116,9 @@ internal sealed class AzureServiceBusConsumerService(
         {
             // The handler's span joins this trace, as a child of this span when there is one.
             await receiver.ReceiveAsync(envelope with { TraceParent = activity?.Id ?? envelope.TraceParent }, handler, stopping);
-            await arrived.CompleteMessageAsync(arrived.Message, stopping);
+
+            // It is stored: also when the app stops right now. Stopping the processor waits for this.
+            await arrived.CompleteMessageAsync(arrived.Message, CancellationToken.None);
         }
         catch (Exception exception) when (!stopping.IsCancellationRequested)
         {
