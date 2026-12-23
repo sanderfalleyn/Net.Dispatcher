@@ -47,9 +47,11 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
 
     public Task<bool> ContainsAsync(Guid eventId, string handler, CancellationToken cancellationToken) => ContainsAsync(table.Name, eventId, handler, cancellationToken);
 
+    public Task<bool> HasReceivedAsync(Guid eventId, string handler, CancellationToken cancellationToken) => ContainsAsync(inbox.Name ?? table.Name, eventId, handler, cancellationToken);
+
     public async Task<bool> ReceiveAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
-        if (await ContainsAsync(inbox.Name ?? table.Name, message.EventId, message.Handler!, cancellationToken)) return false;
+        if (await HasReceivedAsync(message.EventId, message.Handler!, cancellationToken)) return false;
 
         if (inbox.Name is { } inboxTable)
         {
@@ -123,6 +125,17 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
         command.AddParameter("@Error", error);
         command.AddParameter("@NextAttemptAt", nextAttemptAt, DbType.DateTime);
         command.AddParameter("@Id", id);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task ReleaseAsync(OutboxMessage message, DateTime nextAttemptAt, CancellationToken cancellationToken)
+    {
+        await session.OpenAsync(cancellationToken);
+        await using var command = session.CreateCommand($"UPDATE {table.Name} SET Attempts = @Attempts, NextAttemptAt = @NextAttemptAt WHERE Id = @Id AND Attempts = @Seen");
+        command.AddParameter("@Attempts", message.Attempts - 1);
+        command.AddParameter("@NextAttemptAt", nextAttemptAt);
+        command.AddParameter("@Id", message.Id);
+        command.AddParameter("@Seen", message.Attempts);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

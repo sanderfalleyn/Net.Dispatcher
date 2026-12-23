@@ -176,6 +176,36 @@ public sealed class AzureServiceBusTests
     }
 
     [Fact]
+    public async Task Without_CreateEntities_what_is_left_under_an_old_handler_name_is_delivered_too()
+    {
+        var oldSubscription = "app." + OldKeeper;
+        bus.Topics.Add(Topic);
+        bus.Subscriptions["app." + Keeper] = new() { [NoteSaved] = NoteSaved };
+        bus.Subscriptions[oldSubscription] = new() { [NoteSaved] = NoteSaved };
+        bus.Leave(oldSubscription, EventMessage(NoteSaved, """{"Id":"left"}"""));
+        await using var app = CreateApp(RabbitMqNamedTestFeatures.Types, options => options.CreateEntities = false);
+
+        await StartAsync(app, subscriptions: 2);
+
+        await Eventually.HoldsAsync(() => deliveries.Of(nameof(SaveNote.Saved)) is ["left"], "the event left in the old subscription was delivered");
+        bus.Subscriptions[oldSubscription].Should().NotBeEmpty();
+        bus.AdministrationCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_first_event_waits_until_the_subscriptions_of_the_app_exist()
+    {
+        await using var app = CreateApp(RabbitMqNamedTestFeatures.Types);
+
+        // Without the background services: the publisher comes before the consumer.
+        await app.Dispatcher.SendAsync(new SaveNote.Command("first"), CancellationToken);
+        await app.DeliverEventsAsync();
+        await StartAsync(app, subscriptions: 1);
+
+        await Eventually.HoldsAsync(() => deliveries.Of(nameof(SaveNote.Saved)) is ["first"], "the first event was delivered");
+    }
+
+    [Fact]
     public async Task The_health_check_opens_a_link_to_the_topic()
     {
         await using var app = CreateApp(RabbitMqTestFeatures.Types, more: AddHealthCheck);

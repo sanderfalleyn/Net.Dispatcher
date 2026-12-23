@@ -24,7 +24,7 @@ internal sealed class EventReceiver(
         ArgumentNullException.ThrowIfNull(handler);
         if (!registry.IsEnabled) throw new InvalidOperationException("An event arrived, but the Dispatcher has no events: call WithEvents() on the builder that AddDispatcher returns.");
 
-        _ = registry.HandlerType(handler);
+        var earlierNames = EventNames.AliasesOf(registry.HandlerType(handler));
         var now = time.GetUtcNow().UtcDateTime;
         var message = new OutboxMessage(
             Guid.CreateVersion7(), envelope.EventId, envelope.EventType, envelope.Payload, handler, envelope.UserId, envelope.UserName,
@@ -43,7 +43,17 @@ internal sealed class EventReceiver(
             }
 
             // A broker may bring an event twice.
-            if (await services.GetRequiredService<ITransactionProvider>().RunCommandAsync(() => outbox.ReceiveAsync(message, cancellationToken), cancellationToken))
+            var isNew = await services.GetRequiredService<ITransactionProvider>().RunCommandAsync(async () =>
+            {
+                // While a new version of the app starts, the old one may have handled it under the name it knows.
+                foreach (var name in earlierNames)
+                {
+                    if (await outbox.HasReceivedAsync(envelope.EventId, name, cancellationToken)) return false;
+                }
+
+                return await outbox.ReceiveAsync(message, cancellationToken);
+            }, cancellationToken);
+            if (isNew)
             {
                 signal.Notify();
             }

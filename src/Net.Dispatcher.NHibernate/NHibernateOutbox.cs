@@ -10,7 +10,8 @@ public static class OutboxConfigurationExtensions
 {
     /// <summary>
     /// Maps the table in which WithEvents stores the events of a Command, in its transaction: call it before
-    /// <c>BuildSessionFactory</c>, and create the table with the script in the README, or with SchemaUpdate.
+    /// <c>BuildSessionFactory</c>, and create the table with the script in the README. SchemaUpdate can create it in SQL
+    /// Server and SQLite; in PostgreSQL and MySQL, its column types do not fit the times and the payload.
     /// </summary>
     /// <param name="configuration">The app's NHibernate configuration.</param>
     /// <param name="table">The name of the table.</param>
@@ -54,7 +55,8 @@ public static class OutboxConfigurationExtensions
     /// <summary>
     /// Maps the inbox, next to the outbox: only for an app that gets its events from a message broker, such as with
     /// WithRabbitMq. It lets the Dispatcher recognize an event that the broker brings again after its handler ran. Call it
-    /// before <c>BuildSessionFactory</c>, and create the table with the script in the README, or with SchemaUpdate.
+    /// before <c>BuildSessionFactory</c>, and create the table with the script in the README, or in SQL Server and SQLite with
+    /// SchemaUpdate.
     /// </summary>
     /// <param name="configuration">The app's NHibernate configuration.</param>
     /// <param name="table">The name of the table.</param>
@@ -176,19 +178,19 @@ internal sealed class NHibernateOutbox(ISession session) : IOutbox
     public Task<bool> ContainsAsync(Guid eventId, string handler, CancellationToken cancellationToken) =>
         session.Query<NHibernateOutboxRow>().AnyAsync(message => message.EventId == eventId && message.Handler == handler, cancellationToken);
 
+    public Task<bool> HasReceivedAsync(Guid eventId, string handler, CancellationToken cancellationToken) =>
+        RemembersReceived
+            ? session.Query<NHibernateInboxRow>().AnyAsync(received => received.EventId == eventId && received.Handler == handler, cancellationToken)
+            : ContainsAsync(eventId, handler, cancellationToken);
+
     public async Task<bool> ReceiveAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
-        var (eventId, handler) = (message.EventId, message.Handler!);
+        if (await HasReceivedAsync(message.EventId, message.Handler!, cancellationToken)) return false;
+
         if (RemembersReceived)
         {
             // When two copies arrive at the same time, the key lets one of them commit; the broker brings the other again.
-            if (await session.Query<NHibernateInboxRow>().AnyAsync(received => received.EventId == eventId && received.Handler == handler, cancellationToken)) return false;
-
-            await session.SaveAsync(new NHibernateInboxRow { EventId = eventId, Handler = handler, ReceivedAt = message.CreatedAt }, cancellationToken);
-        }
-        else if (await ContainsAsync(eventId, handler, cancellationToken))
-        {
-            return false;
+            await session.SaveAsync(new NHibernateInboxRow { EventId = message.EventId, Handler = message.Handler!, ReceivedAt = message.CreatedAt }, cancellationToken);
         }
 
         await AddAsync([message], cancellationToken);
@@ -248,6 +250,14 @@ internal sealed class NHibernateOutbox(ISession session) : IOutbox
             .SetParameter("error", error)
             .SetParameter("next", nextAttemptAt, NHibernateUtil.DateTime)
             .SetParameter("id", id)
+            .ExecuteUpdateAsync(cancellationToken), cancellationToken);
+
+    public Task ReleaseAsync(OutboxMessage message, DateTime nextAttemptAt, CancellationToken cancellationToken) =>
+        InTransactionAsync(() => session.CreateQuery($"update {row} set Attempts = :attempts, NextAttemptAt = :next where Id = :id and Attempts = :seen")
+            .SetParameter("attempts", message.Attempts - 1)
+            .SetParameter("next", nextAttemptAt, NHibernateUtil.DateTime)
+            .SetParameter("id", message.Id)
+            .SetParameter("seen", message.Attempts)
             .ExecuteUpdateAsync(cancellationToken), cancellationToken);
 
     public async Task<OutboxStatus> GetStatusAsync(CancellationToken cancellationToken)

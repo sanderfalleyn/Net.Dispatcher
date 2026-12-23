@@ -15,7 +15,7 @@ internal sealed class EventRegistry
 
     public IReadOnlyList<EventSubscription> Subscriptions { get; private set; } = [];
 
-    /// <exception cref="InvalidOperationException">A name is invalid, or two events or two handlers share a name; the message lists every problem.</exception>
+    /// <exception cref="InvalidOperationException">A name is invalid, two events or two handlers share a name, or a handler could never get an event; the message lists every problem.</exception>
     public void Enable(IEnumerable<Type> types)
     {
         var problems = new List<string>();
@@ -34,6 +34,13 @@ internal sealed class EventRegistry
             handlers.Add(type);
             foreach (var eventType in handled)
             {
+                // An interface is abstract too.
+                if (eventType.IsAbstract)
+                {
+                    problems.Add($"{RequestNames.Of(type)} handles {RequestNames.Of(eventType)}, which is an interface or an abstract class, so it would never get an event: an event goes to the handlers of exactly its own type. Let it handle each of those events.");
+                    continue;
+                }
+
                 // The event may come from another assembly, outside the types of AddDispatcher.
                 problems.AddRange(EventNames.ProblemsOf(eventType));
                 Register(eventTypes, eventType, "events", problems);

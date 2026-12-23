@@ -35,6 +35,9 @@ public sealed class FailurePlan
 {
     private readonly ConcurrentDictionary<string, int> failures = new();
 
+    /// <summary>What the handler of EventTestFeatures.DoWork does with a subject, on which attempt.</summary>
+    public Func<string, int, CancellationToken, Task> Work { get; set; } = (_, _, _) => Task.CompletedTask;
+
     public void Fail(string subject, int times) => failures[subject] = times;
 
     public bool ShouldFail(string subject)

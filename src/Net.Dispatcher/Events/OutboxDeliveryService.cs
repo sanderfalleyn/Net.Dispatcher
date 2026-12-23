@@ -38,9 +38,9 @@ internal sealed class OutboxDeliveryService(
                 await signal.WaitAsync(options.PollingInterval, stoppingToken);
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (Exception) when (stoppingToken.IsCancellationRequested)
         {
-            // The app stops.
+            // The app stops. A database may report a cancelled command with an exception of its own.
         }
     }
 

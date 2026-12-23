@@ -92,6 +92,34 @@ public static class EventTestFeatures
         }
     }
 
+    /// <summary>Raises an event whose handler does what the test says, such as wait.</summary>
+    public static class DoWork
+    {
+        [AllowAnonymous]
+        public sealed record Command(string Id) : ICommand;
+
+        public sealed record WorkAsked(string Id) : IEvent;
+
+        public sealed class Handler(IEvents events) : ICommandHandler<Command>
+        {
+            public Task HandleAsync(Command command, CancellationToken cancellationToken)
+            {
+                events.Raise(new WorkAsked(command.Id));
+                return Task.CompletedTask;
+            }
+        }
+
+        [EventHandlerName("work", Aliases = ["old-work"])]
+        public sealed class Worker(ICurrentEvent current, FailurePlan failures, Deliveries deliveries, ICurrentUser user) : IEventHandler<WorkAsked>
+        {
+            public async Task HandleAsync(WorkAsked @event, CancellationToken cancellationToken)
+            {
+                await failures.Work(@event.Id, current.Attempt, cancellationToken);
+                deliveries.Record(nameof(Worker), @event.Id, user);
+            }
+        }
+    }
+
     /// <summary>A Request that only reads, and raises an event anyway.</summary>
     public static class ReadAndRaise
     {

@@ -10,7 +10,8 @@ namespace Net.Dispatcher.Events;
 
 /// <summary>
 /// Delivers the rows of the outbox that are due: a row for a handler runs that handler in a scope and a transaction of its
-/// own, a row for the publisher goes to the broker. A failed delivery is tried again later, until MaxAttempts.
+/// own, a row for the publisher goes to the broker. A failed delivery is tried again later, until MaxAttempts. A row is
+/// claimed for LockDuration: a delivery that takes longer is cancelled, since another instance may begin it by then.
 /// </summary>
 internal sealed class OutboxDelivery(
     IServiceScopeFactory scopes,
@@ -23,26 +24,55 @@ internal sealed class OutboxDelivery(
 {
     private const int MaxErrorLength = 2000;
 
+    // Of the LockDuration that a delivery must still have when it begins, unless it is the first of its batch.
+    private const double MinPartLeft = 0.9;
+    private static readonly TimeSpan maxTimer = TimeSpan.FromMilliseconds(int.MaxValue);
+    private static readonly TimeSpan timeToGiveBack = TimeSpan.FromSeconds(5);
+
     /// <summary>Claims a batch of due rows and delivers them; returns how many it claimed.</summary>
     public async Task<int> DeliverDueAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow().UtcDateTime;
+        var lockedUntil = now + options.LockDuration;
         IReadOnlyList<OutboxMessage> due;
         await using (var scope = scopes.CreateAsyncScope())
         {
-            due = await scope.ServiceProvider.GetRequiredService<IOutbox>().ClaimAsync(options.BatchSize, now, now + options.LockDuration, cancellationToken);
+            due = await scope.ServiceProvider.GetRequiredService<IOutbox>().ClaimAsync(options.BatchSize, now, lockedUntil, cancellationToken);
         }
 
-        foreach (var message in due)
+        var done = 0;
+        try
         {
-            await DeliverAsync(message, cancellationToken);
+            foreach (var message in due)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var left = lockedUntil - time.GetUtcNow().UtcDateTime;
+                if (left <= TimeSpan.Zero || (done > 0 && left < options.LockDuration * MinPartLeft))
+                {
+                    // Those before it were slow: the rest is claimed again right away, so each gets its whole time.
+                    await GiveBackAsync(due.Skip(done));
+                    signal.Notify();
+                    break;
+                }
+
+                await DeliverAsync(message, left, cancellationToken);
+                done++;
+            }
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            // The app stops: another instance, or this one after its restart, need not wait until the claim passes.
+            await GiveBackAsync(due.Skip(done));
+            throw;
         }
 
         return due.Count;
     }
 
-    private async Task DeliverAsync(OutboxMessage message, CancellationToken cancellationToken)
+    private async Task DeliverAsync(OutboxMessage message, TimeSpan left, CancellationToken cancellationToken)
     {
+        using var claim = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        claim.CancelAfter(left < maxTimer ? left : maxTimer);
         var destination = message.Handler ?? Telemetry.Publisher;
         var waited = time.GetUtcNow().UtcDateTime - message.CreatedAt;
         metrics.DeliveryDelay.Record(Math.Max(waited.TotalSeconds, 0), new TagList { { Telemetry.EventName, message.EventType }, { Telemetry.EventDestination, destination } });
@@ -53,13 +83,16 @@ internal sealed class OutboxDelivery(
         var logDestination = message.Handler ?? "the publisher";
         try
         {
+            // A failure is recorded, and gives up in time: this one ended every time without a trace.
+            if (message.Attempts > options.MaxAttempts) throw new InvalidOperationException($"Its delivery began {options.MaxAttempts} times and never came to an end, as when the handler brings the app down.{(message.Error is { } last ? $" The last failure that was recorded: {last}" : "")}");
+
             if (message.Handler is { } handler)
             {
-                await RunHandlerAsync(message, handler, cancellationToken);
+                await RunHandlerAsync(message, handler, claim.Token);
             }
             else
             {
-                await PublishAsync(message, activity, cancellationToken);
+                await PublishAsync(message, activity, claim.Token);
             }
 
             var elapsed = Stopwatch.GetElapsedTime(started);
@@ -71,8 +104,11 @@ internal sealed class OutboxDelivery(
             EventLog.DeliveredElsewhere(logger, message.EventType, logDestination);
             Record(activity, message, destination, Stopwatch.GetElapsedTime(started), "delivered_elsewhere", errorType: null);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
         {
+            var exception = claim.IsCancellationRequested
+                ? new TimeoutException($"The delivery took longer than the LockDuration of {options.LockDuration}, and was cancelled. Raise EventOptions.LockDuration, or split the work.", failure)
+                : failure;
             var elapsed = Stopwatch.GetElapsedTime(started);
             DateTime? nextAttemptAt = message.Attempts >= options.MaxAttempts ? null : time.GetUtcNow().UtcDateTime + options.RetryDelay(message.Attempts);
             if (nextAttemptAt is { } retryAt)
@@ -87,8 +123,40 @@ internal sealed class OutboxDelivery(
             Telemetry.Fail(activity, exception);
             Record(activity, message, destination, elapsed, nextAttemptAt is null ? "gave_up" : "retry", exception.GetType().FullName);
 
+            await RecordFailureAsync(message, exception, nextAttemptAt, cancellationToken);
+        }
+    }
+
+    // When the database is gone, the other rows of the batch still get their turn; this one is due again once its claim passes.
+    private async Task RecordFailureAsync(OutboxMessage message, Exception exception, DateTime? nextAttemptAt, CancellationToken cancellationToken)
+    {
+        try
+        {
             await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<IOutbox>().FailAsync(message.Id, Describe(exception), nextAttemptAt, cancellationToken);
+        }
+        catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
+        {
+            EventLog.CannotRecordFailure(logger, failure, message.EventType, message.Handler ?? "the publisher");
+        }
+    }
+
+    // Not with the token of the app, which may be stopping.
+    private async Task GiveBackAsync(IEnumerable<OutboxMessage> messages)
+    {
+        using var patience = new CancellationTokenSource(timeToGiveBack);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var outbox = scope.ServiceProvider.GetRequiredService<IOutbox>();
+            foreach (var message in messages)
+            {
+                await outbox.ReleaseAsync(message, time.GetUtcNow().UtcDateTime, patience.Token);
+            }
+        }
+        catch (Exception exception)
+        {
+            EventLog.CannotGiveBack(logger, exception);
         }
     }
 
@@ -180,7 +248,9 @@ internal sealed class OutboxDelivery(
             TraceParent = activity?.Id ?? message.TraceParent,
         };
         await publisher.PublishAsync(envelope, cancellationToken);
-        await services.GetRequiredService<IOutbox>().RemoveAsync(message.Id, cancellationToken);
+
+        // The broker has it: also when the app stops right now.
+        await services.GetRequiredService<IOutbox>().RemoveAsync(message.Id, CancellationToken.None);
     }
 
     // Only the id and the name travel with an event: the roles and other claims may be stale by the time it is delivered.
@@ -235,6 +305,12 @@ internal static partial class EventLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "{Event} could not be delivered to {Destination} after {Attempts} attempts; the Dispatcher gave up on it")]
     public static partial void GaveUp(ILogger logger, Exception exception, string @event, string destination, int attempts);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The failure of {Event} for {Destination} could not be stored in the outbox; it is tried again once its claim passes")]
+    public static partial void CannotRecordFailure(ILogger logger, Exception exception, string @event, string destination);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Events that were claimed and not delivered could not be given back; they are delivered once their claim passes")]
+    public static partial void CannotGiveBack(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Count} deliveries that were given up are tried again")]
     public static partial void RetryingGivenUp(ILogger logger, int count);

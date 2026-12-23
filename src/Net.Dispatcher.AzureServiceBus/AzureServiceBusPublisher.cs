@@ -8,7 +8,7 @@ namespace Net.Dispatcher;
 /// Sends an event to the topic, and returns once Azure Service Bus has it: the outbox removes it only then. The body is the
 /// event as JSON, the subject its name; the user and the depth travel in application properties.
 /// </summary>
-internal sealed class AzureServiceBusPublisher(AzureServiceBusClients clients, AzureServiceBusEntities entities, AzureServiceBusOptions options) : IEventPublisher, IAsyncDisposable
+internal sealed class AzureServiceBusPublisher(AzureServiceBusClients clients, AzureServiceBusEntities entities, AzureServiceBusOptions options, IEventReceiver receiver) : IEventPublisher, IAsyncDisposable
 {
     private readonly Lazy<ServiceBusSender> sender = new(() => clients.Client.CreateSender(options.Topic));
 
@@ -33,7 +33,7 @@ internal sealed class AzureServiceBusPublisher(AzureServiceBusClients clients, A
             AzureServiceBusTelemetry.Tag(publish, "publish", options, envelope);
         }
 
-        await entities.EnsureTopicAsync(cancellationToken);
+        await entities.EnsureAllAsync(receiver.Subscriptions, cancellationToken);
         await sender.Value.SendMessageAsync(message, cancellationToken);
     }
 

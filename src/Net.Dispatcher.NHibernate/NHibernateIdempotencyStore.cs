@@ -10,7 +10,7 @@ public static class IdempotencyConfigurationExtensions
 {
     /// <summary>
     /// Maps the table in which WithIdempotency remembers which Commands were handled: call it before
-    /// <c>BuildSessionFactory</c>, and create the table with the script in the README, or with SchemaUpdate.
+    /// <c>BuildSessionFactory</c>, and create the table with the script in the README, or in SQL Server and SQLite with SchemaUpdate.
     /// </summary>
     /// <param name="configuration">The app's NHibernate configuration.</param>
     /// <param name="table">The name of the table.</param>

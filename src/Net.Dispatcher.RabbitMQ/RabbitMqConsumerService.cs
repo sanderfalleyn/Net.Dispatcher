@@ -6,150 +6,136 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
-using RabbitMQ.Client.Exceptions;
 
 namespace Net.Dispatcher;
 
 /// <summary>
-/// Gives each event handler of the app a durable queue, bound to the events it handles, and stores what arrives there in
-/// the outbox through <see cref="IEventReceiver"/>; the event is acknowledged once it is stored. The queue of an old name
-/// of a handler is unbound, and what is left in it goes to the handler too. When RabbitMQ cannot be reached at the start,
-/// it tries again; after that RabbitMQ.Client recovers the connection and the consumers.
+/// Consumes the durable queue of each event handler of the app, and stores what arrives there in the outbox through
+/// <see cref="IEventReceiver"/>; the event is acknowledged once it is stored. The queue of an old name of a handler gets no
+/// new events, and what is left in it goes to the handler too. Each queue is set up on its own, and again whenever RabbitMQ
+/// ends its consumer, such as after a lost connection or when someone deletes the queue.
 /// </summary>
 internal sealed class RabbitMqConsumerService(
     RabbitMqConnection connection,
+    RabbitMqTopology topology,
     RabbitMqOptions options,
     IEventReceiver receiver,
     ILogger<RabbitMqConsumerService> logger) : BackgroundService
 {
-    private const ushort NotFound = 404;
     private static readonly TimeSpan reconnectDelay = TimeSpan.FromSeconds(5);
-    private readonly List<IChannel> channels = [];
-    private readonly ConcurrentDictionary<Task, bool> receiving = new();
+    private readonly ConcurrentDictionary<(string Handler, string Event), bool> notHandled = new();
 
-    public override async Task StopAsync(CancellationToken cancellationToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(receiver.Subscriptions.Select(subscription => ConsumeAsync(subscription, stoppingToken)));
+
+    private async Task ConsumeAsync(EventSubscription subscription, CancellationToken stoppingToken)
     {
-        await base.StopAsync(cancellationToken);
-
-        // An event that is being stored is acknowledged first: otherwise RabbitMQ brings it again after a restart.
-        await Task.WhenAll(receiving.Keys).WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        foreach (var channel in channels)
+        // The handler's own queue is bound first: an event may then arrive in both queues, but none in neither.
+        var isBound = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var own = KeepConsumingAsync(topology.QueueOf(subscription.Handler), subscription, async _ =>
         {
+            await topology.EnsureQueueAsync(subscription, stoppingToken);
+            isBound.TrySetResult();
+            return true;
+        }, stoppingToken);
+        var old = subscription.Aliases.Select(topology.QueueOf).Select(async queue =>
+        {
+            await isBound.Task.WaitAsync(stoppingToken);
+            await KeepConsumingAsync(queue, subscription, name => topology.CloseOldQueueAsync(name, subscription, stoppingToken), stoppingToken);
+        });
+        await Task.WhenAll([own, .. old]);
+    }
+
+    /// <param name="queue">The queue to consume.</param>
+    /// <param name="subscription">The handler that gets its events.</param>
+    /// <param name="prepareAsync">Sets the queue up; false when there is nothing to consume.</param>
+    /// <param name="stoppingToken">Ends it.</param>
+    private async Task KeepConsumingAsync(string queue, EventSubscription subscription, Func<string, Task<bool>> prepareAsync, CancellationToken stoppingToken)
+    {
+        while (true)
+        {
+            try
+            {
+                if (!await prepareAsync(queue)) return;
+
+                var reason = await ConsumeUntilItEndsAsync(queue, subscription, stoppingToken);
+                RabbitMqLog.ConsumerEnded(logger, queue, subscription.Handler, reason, reconnectDelay.TotalSeconds);
+            }
+            catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+            {
+                RabbitMqLog.CannotConsume(logger, exception, queue, subscription.Handler, reconnectDelay.TotalSeconds);
+            }
+
+            await Task.Delay(reconnectDelay, stoppingToken);
+        }
+    }
+
+    // Returns why RabbitMQ ended it.
+    private async Task<string> ConsumeUntilItEndsAsync(string queue, EventSubscription subscription, CancellationToken stoppingToken)
+    {
+        var ended = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var receiving = new ConcurrentDictionary<Task, bool>();
+        var channel = await connection.OpenChannelAsync(confirmPublishing: false, stoppingToken);
+        try
+        {
+            channel.ChannelShutdownAsync += (_, shutdown) =>
+            {
+                ended.TrySetResult(shutdown.ReplyText);
+                return Task.CompletedTask;
+            };
+            await channel.BasicQosAsync(prefetchSize: 0, options.PrefetchCount, global: false, stoppingToken);
+
+            var consumer = new AsyncEventingBasicConsumer(channel);
+            consumer.UnregisteredAsync += (_, _) =>
+            {
+                ended.TrySetResult("the consumer was cancelled, as when the queue is deleted");
+                return Task.CompletedTask;
+            };
+            consumer.ReceivedAsync += async (_, delivery) =>
+            {
+                var receive = ReceiveAsync(channel, subscription, delivery, stoppingToken);
+                receiving.TryAdd(receive, true);
+                try
+                {
+                    await receive;
+                }
+                catch (Exception) when (stoppingToken.IsCancellationRequested || !channel.IsOpen)
+                {
+                    // It was not acknowledged: RabbitMQ brings it again, and the inbox recognizes it when it was stored.
+                }
+                finally
+                {
+                    receiving.TryRemove(receive, out var _);
+                }
+            };
+            await channel.BasicConsumeAsync(queue, autoAck: false, consumer, stoppingToken);
+
+            return await ended.Task.WaitAsync(stoppingToken);
+        }
+        finally
+        {
+            // An event that is being stored is acknowledged first: otherwise RabbitMQ brings it again after a restart.
+            await Task.WhenAll(receiving.Keys).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await channel.DisposeAsync();
         }
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    private async Task ReceiveAsync(IChannel channel, EventSubscription subscription, BasicDeliverEventArgs delivery, CancellationToken stoppingToken)
     {
-        if (receiver.Subscriptions is []) return;
-
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                foreach (var subscription in receiver.Subscriptions)
-                {
-                    channels.Add(await ConsumeAsync(subscription, stoppingToken));
-                    foreach (var alias in subscription.Aliases)
-                    {
-                        if (await ConsumeOldQueueAsync(subscription, alias, stoppingToken) is { } oldQueue)
-                        {
-                            channels.Add(oldQueue);
-                        }
-                    }
-                }
-
-                return;
-            }
-            catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
-            {
-                RabbitMqLog.CannotConsume(logger, exception, reconnectDelay.TotalSeconds);
-                foreach (var channel in channels)
-                {
-                    await channel.DisposeAsync();
-                }
-
-                channels.Clear();
-                await Task.Delay(reconnectDelay, stoppingToken);
-            }
-        }
-    }
-
-    private async Task<IChannel> ConsumeAsync(EventSubscription subscription, CancellationToken stoppingToken)
-    {
-        var channel = await connection.OpenChannelAsync(confirmPublishing: false, stoppingToken);
-        var queue = options.QueuePrefix + subscription.Handler;
-        await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false, new Dictionary<string, object?>(options.QueueArguments), cancellationToken: stoppingToken);
-        foreach (var eventName in subscription.Events)
-        {
-            await channel.QueueBindAsync(queue, options.Exchange, eventName, cancellationToken: stoppingToken);
-        }
-
-        await StartConsumingAsync(channel, queue, subscription.Handler, stoppingToken);
-        return channel;
-    }
-
-    // The handler's own queue is bound first: an event may then arrive in both queues, but none in neither.
-    private async Task<IChannel?> ConsumeOldQueueAsync(EventSubscription subscription, string alias, CancellationToken stoppingToken)
-    {
-        var queue = options.QueuePrefix + alias;
-        if (!await QueueExistsAsync(queue, stoppingToken)) return null;
-
-        var channel = await connection.OpenChannelAsync(confirmPublishing: false, stoppingToken);
-        foreach (var eventName in subscription.Events)
-        {
-            await channel.QueueUnbindAsync(queue, options.Exchange, eventName, cancellationToken: stoppingToken);
-        }
-
-        RabbitMqLog.TakingInOldQueue(logger, queue, subscription.Handler);
-        await StartConsumingAsync(channel, queue, subscription.Handler, stoppingToken);
-        return channel;
-    }
-
-    private async Task StartConsumingAsync(IChannel channel, string queue, string handler, CancellationToken stoppingToken)
-    {
-        await channel.BasicQosAsync(prefetchSize: 0, options.PrefetchCount, global: false, stoppingToken);
-
-        var consumer = new AsyncEventingBasicConsumer(channel);
-        consumer.ReceivedAsync += async (_, delivery) =>
-        {
-            var receive = ReceiveAsync(channel, handler, delivery, stoppingToken);
-            receiving.TryAdd(receive, true);
-            try
-            {
-                await receive;
-            }
-            finally
-            {
-                receiving.TryRemove(receive, out var _);
-            }
-        };
-        await channel.BasicConsumeAsync(queue, autoAck: false, consumer, stoppingToken);
-    }
-
-    // A passive declare of a queue that does not exist closes its channel: this one serves only for that.
-    private async Task<bool> QueueExistsAsync(string queue, CancellationToken stoppingToken)
-    {
-        await using var probe = await connection.OpenChannelAsync(confirmPublishing: false, stoppingToken);
-        try
-        {
-            await probe.QueueDeclarePassiveAsync(queue, stoppingToken);
-            return true;
-        }
-        catch (OperationInterruptedException exception) when (exception.ShutdownReason is { ReplyCode: NotFound })
-        {
-            return false;
-        }
-    }
-
-    private async Task ReceiveAsync(IChannel channel, string handler, BasicDeliverEventArgs delivery, CancellationToken stoppingToken)
-    {
+        var handler = subscription.Handler;
         if (ToEnvelope(delivery) is not { } envelope)
         {
             // It would come back forever: RabbitMQ drops it, or moves it to the dead-letter exchange of the queue.
             RabbitMqLog.Unreadable(logger, delivery.RoutingKey, handler);
             await channel.BasicRejectAsync(delivery.DeliveryTag, requeue: false, stoppingToken);
             return;
+        }
+
+        // The queue is still bound to it. Another version of the app may handle it, during a deployment for one: so the event
+        // goes into the outbox, where that version can take it, and the binding stays.
+        if (!subscription.Events.Contains(envelope.EventType) && notHandled.TryAdd((handler, envelope.EventType), true))
+        {
+            RabbitMqLog.NotHandled(logger, topology.QueueOf(handler), envelope.EventType, handler, delivery.RoutingKey, options.Exchange);
         }
 
         // The parent is RabbitMQ.Client's own span of this delivery when the app records it, otherwise the span that
@@ -163,9 +149,6 @@ internal sealed class RabbitMqConsumerService(
         {
             // The handler's span joins this trace, as a child of this span when there is one.
             await receiver.ReceiveAsync(envelope with { TraceParent = activity?.Id ?? envelope.TraceParent }, handler, stoppingToken);
-
-            // It is stored: also when the app stops right now.
-            await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, CancellationToken.None);
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {
@@ -173,7 +156,11 @@ internal sealed class RabbitMqConsumerService(
             RabbitMqLog.CannotStore(logger, exception, envelope.EventType, handler, options.RedeliveryDelay.TotalSeconds);
             await Task.Delay(options.RedeliveryDelay, stoppingToken);
             await channel.BasicNackAsync(delivery.DeliveryTag, multiple: false, requeue: true, stoppingToken);
+            return;
         }
+
+        // It is stored: also when the app stops right now.
+        await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, CancellationToken.None);
     }
 
     private static EventEnvelope? ToEnvelope(BasicDeliverEventArgs delivery)
@@ -197,8 +184,17 @@ internal sealed class RabbitMqConsumerService(
 
 internal static partial class RabbitMqLog
 {
-    [LoggerMessage(Level = LogLevel.Error, Message = "RabbitMQ cannot be reached to consume the events; trying again in {DelaySeconds} seconds")]
-    public static partial void CannotConsume(ILogger logger, Exception exception, double delaySeconds);
+    [LoggerMessage(Level = LogLevel.Error, Message = "The queue {Queue} of {Handler} cannot be consumed; trying again in {DelaySeconds} seconds")]
+    public static partial void CannotConsume(ILogger logger, Exception exception, string queue, string handler, double delaySeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "RabbitMQ ended the consumer of the queue {Queue} of {Handler}: {Reason}. It is set up again in {DelaySeconds} seconds")]
+    public static partial void ConsumerEnded(ILogger logger, string queue, string handler, string reason, double delaySeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The queue {Queue} exists with other arguments than those in RabbitMqOptions.QueueArguments, and is used as it is: {Reason}. Set a policy in RabbitMQ, or delete the queue once it is empty")]
+    public static partial void OtherArguments(ILogger logger, string queue, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The queue {Queue} still gets {Event}, which {Handler} does not handle. Once no version of the app handles it anymore, remove the binding {RoutingKey} between the exchange {Exchange} and the queue: until then, the Dispatcher tries it and gives up on it")]
+    public static partial void NotHandled(ILogger logger, string queue, string @event, string handler, string routingKey, string exchange);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A message with routing key {RoutingKey} for {Handler} is not an event of Net.Dispatcher; it was rejected")]
     public static partial void Unreadable(ILogger logger, string routingKey, string handler);

@@ -176,6 +176,75 @@ public sealed class RabbitMqTests
     }
 
     [Fact]
+    public async Task After_a_lost_connection_the_app_goes_on_although_the_old_queue_was_deleted()
+    {
+        Assert.SkipWhen(rabbitMqUri is null, "RABBITMQ_URI is not set.");
+        var exchange = NewExchange();
+        var prefix = NewQueuePrefix();
+        var deliveries = new Deliveries();
+        await using var proxy = new TcpProxy(new Uri(rabbitMqUri!));
+        await DeclareQueueAsync(prefix + OldKeeper);
+        await using var app = CreateApp(RabbitMqNamedTestFeatures.Types, exchange, prefix, deliveries, configure: options => options.Uri = proxy.Uri);
+        await StartAsync(app, exchange, prefix + Keeper);
+        await WaitForConsumerAsync(prefix + OldKeeper);
+
+        // What the log tells the user to do, once the old queue is empty.
+        await DeleteQueueAsync(prefix + OldKeeper);
+        proxy.Break();
+        await app.Dispatcher.SendAsync(new SaveNote.Command("a"), CancellationToken);
+
+        await Eventually.HoldsAsync(() => deliveries.Of(nameof(SaveNote.Saved)) is ["a"], "the event was published and consumed on a new connection", TimeSpan.FromSeconds(45));
+        proxy.Connections.Should().BeGreaterThan(1);
+    }
+
+    [Fact]
+    public async Task A_queue_that_is_deleted_while_the_app_runs_comes_back()
+    {
+        Assert.SkipWhen(rabbitMqUri is null, "RABBITMQ_URI is not set.");
+        var exchange = NewExchange();
+        var prefix = NewQueuePrefix();
+        var deliveries = new Deliveries();
+        await using var app = CreateApp(RabbitMqNamedTestFeatures.Types, exchange, prefix, deliveries);
+        await StartAsync(app, exchange, prefix + Keeper);
+
+        await DeleteQueueAsync(prefix + Keeper);
+        await WaitForConsumerAsync(prefix + Keeper);
+        await PublishAsync(exchange, NoteSaved, """{"Id":"a"}""");
+
+        await Eventually.HoldsAsync(() => deliveries.Of(nameof(SaveNote.Saved)) is ["a"], "the event reached the new queue");
+    }
+
+    [Fact]
+    public async Task The_first_event_waits_until_the_queues_of_the_app_exist()
+    {
+        Assert.SkipWhen(rabbitMqUri is null, "RABBITMQ_URI is not set.");
+        var prefix = NewQueuePrefix();
+        await using var app = CreateApp(RabbitMqNamedTestFeatures.Types, NewExchange(), prefix, new Deliveries());
+
+        // Without the background services: the publisher comes before the consumer.
+        await app.Dispatcher.SendAsync(new SaveNote.Command("first"), CancellationToken);
+        await app.DeliverEventsAsync();
+
+        await Eventually.HoldsAsync(async () => await MessageCountAsync(prefix + Keeper) is 1, "the event waits in the queue of its handler");
+    }
+
+    [Fact]
+    public async Task A_queue_with_other_arguments_is_used_as_it_is()
+    {
+        Assert.SkipWhen(rabbitMqUri is null, "RABBITMQ_URI is not set.");
+        var exchange = NewExchange();
+        var prefix = NewQueuePrefix();
+        var deliveries = new Deliveries();
+        await DeclareQueueAsync(prefix + Keeper);
+        await using var app = CreateApp(RabbitMqNamedTestFeatures.Types, exchange, prefix, deliveries, configure: options => options.QueueArguments["x-max-priority"] = 5);
+        await StartAsync(app, exchange, prefix + Keeper);
+
+        await PublishAsync(exchange, NoteSaved, """{"Id":"a"}""");
+
+        await Eventually.HoldsAsync(() => deliveries.Of(nameof(SaveNote.Saved)) is ["a"], "the event went through the queue that was there");
+    }
+
+    [Fact]
     public async Task The_health_check_reaches_RabbitMQ()
     {
         Assert.SkipWhen(rabbitMqUri is null, "RABBITMQ_URI is not set.");
@@ -213,7 +282,11 @@ public sealed class RabbitMqTests
     private static async Task StartAsync(TestApp app, string exchange, string queue)
     {
         await app.StartHostedServicesAsync();
+        await WaitForConsumerAsync(queue, $" on {exchange}");
+    }
 
+    private static async Task WaitForConsumerAsync(string queue, string where = "")
+    {
         await using var connection = await ConnectAsync();
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
         while (true)
@@ -229,7 +302,7 @@ public sealed class RabbitMqTests
                 // Not declared yet.
             }
 
-            if (DateTime.UtcNow > deadline) throw new TimeoutException($"The queue {queue} on {exchange} has no consumer.");
+            if (DateTime.UtcNow > deadline) throw new TimeoutException($"The queue {queue}{where} has no consumer.");
 
             await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken);
         }
@@ -251,6 +324,20 @@ public sealed class RabbitMqTests
             Headers = new Dictionary<string, object?> { ["net-dispatcher-depth"] = "1" },
         };
         await channel.BasicPublishAsync(exchange, eventName, mandatory: false, properties, Encoding.UTF8.GetBytes(payload), CancellationToken);
+    }
+
+    private static async Task DeclareQueueAsync(string queue)
+    {
+        await using var connection = await ConnectAsync();
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: CancellationToken);
+        await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false, cancellationToken: CancellationToken);
+    }
+
+    private static async Task DeleteQueueAsync(string queue)
+    {
+        await using var connection = await ConnectAsync();
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: CancellationToken);
+        await channel.QueueDeleteAsync(queue, ifUnused: false, ifEmpty: false, cancellationToken: CancellationToken);
     }
 
     private static async Task<uint> MessageCountAsync(string queue)

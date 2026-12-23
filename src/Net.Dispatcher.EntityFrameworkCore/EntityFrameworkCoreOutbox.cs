@@ -87,19 +87,19 @@ internal sealed class EntityFrameworkCoreOutbox<TDbContext>(TDbContext db) : IOu
     public Task<bool> ContainsAsync(Guid eventId, string handler, CancellationToken cancellationToken) =>
         Messages.AnyAsync(message => message.EventId == eventId && message.Handler == handler, cancellationToken);
 
+    public Task<bool> HasReceivedAsync(Guid eventId, string handler, CancellationToken cancellationToken) =>
+        RemembersReceived
+            ? db.Set<InboxEntry>().AnyAsync(entry => entry.EventId == eventId && entry.Handler == handler, cancellationToken)
+            : ContainsAsync(eventId, handler, cancellationToken);
+
     public async Task<bool> ReceiveAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
-        var (eventId, handler) = (message.EventId, message.Handler!);
+        if (await HasReceivedAsync(message.EventId, message.Handler!, cancellationToken)) return false;
+
         if (RemembersReceived)
         {
             // When two copies arrive at the same time, the key lets one of them commit; the broker brings the other again.
-            if (await db.Set<InboxEntry>().AnyAsync(entry => entry.EventId == eventId && entry.Handler == handler, cancellationToken)) return false;
-
-            db.Add(new InboxEntry(eventId, handler, message.CreatedAt));
-        }
-        else if (await ContainsAsync(eventId, handler, cancellationToken))
-        {
-            return false;
+            db.Add(new InboxEntry(message.EventId, message.Handler!, message.CreatedAt));
         }
 
         Messages.Add(message);
@@ -141,6 +141,10 @@ internal sealed class EntityFrameworkCoreOutbox<TDbContext>(TDbContext db) : IOu
     public Task FailAsync(Guid id, string error, DateTime? nextAttemptAt, CancellationToken cancellationToken) =>
         Messages.Where(message => message.Id == id)
             .ExecuteUpdateAsync(row => row.SetProperty(column => column.Error, error).SetProperty(column => column.NextAttemptAt, nextAttemptAt), cancellationToken);
+
+    public Task ReleaseAsync(OutboxMessage message, DateTime nextAttemptAt, CancellationToken cancellationToken) =>
+        Messages.Where(row => row.Id == message.Id && row.Attempts == message.Attempts)
+            .ExecuteUpdateAsync(row => row.SetProperty(column => column.Attempts, message.Attempts - 1).SetProperty(column => column.NextAttemptAt, (DateTime?)nextAttemptAt), cancellationToken);
 
     public async Task<OutboxStatus> GetStatusAsync(CancellationToken cancellationToken)
     {

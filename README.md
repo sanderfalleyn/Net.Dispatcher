@@ -324,13 +324,14 @@ public sealed class AwardPoints(AppDbContext db, ICurrentUser user) : IEventHand
 }
 ```
 
-`WithEvents` registers every `IEventHandler<TEvent>` of the assembly. How the events travel:
+`WithEvents` registers every `IEventHandler<TEvent>` of the assembly. A handler gets events of exactly the type it names, not those that derive from it, and the app refuses to start with a handler of an interface or an abstract class. How the events travel:
 
 - **The outbox.** `Raise` stores nothing yet. The Dispatcher adds the events to the outbox, a table in the app's own database, in the transaction of the Command: they are stored if and only if the Command commits. A failed Command stores none, nor does a failed attempt of a retrying EF Core strategy.
 - **The delivery.** A background service delivers them: right after the commit, and every `PollingInterval` for the events of other instances and for retries. Each event handler gets a row of its own, and runs in a DI scope and a transaction of its own, which also removes its row. It may change data and raise events itself; those go into the outbox in the same transaction.
 - **The user.** An event handler runs as the user of the Command, with only the id (`NameIdentifier`) and the name: the roles and other claims may have changed by the time it runs. `ICurrentUser.Id` is the same as in the Command; the handler of an anonymous Command runs anonymously.
 - **Failures.** A failed event handler is rolled back and logged, and tried again later, after 2, 4, 8 ... seconds; the other handlers of the event do not run again. `SendAsync` succeeded long before, so the user never sees the failure. After `MaxAttempts` the Dispatcher gives up: the row stays in the outbox with its `Error`, and `NextAttemptAt` empty, until you [deliver it again or remove it](#events-that-were-given-up).
 - **Loops.** Events that raise each other through their handlers stop at `MaxDepth`: raising one deeper throws.
+- **Time.** A handler gets as long as `LockDuration`. Then its `CancellationToken` is cancelled and it counts as failed, since another instance may claim the row by now: pass the token on to whatever the handler waits for. When the app stops, the token is cancelled too, and the event is given back without counting the attempt.
 - **More instances.** Every instance of the app delivers. A row is claimed for `LockDuration`, so one instance delivers it; a handler's transaction removes its row first, so when two instances get the same row anyway, the second one finds it gone and leaves it. Work outside the database, such as an e-mail, happens again when the transaction fails after it: keep it safe to repeat.
 
 `Raise` with a delay delivers an event later, such as a reminder: `events.Raise(new TodoDue(todo.Id), after: TimeSpan.FromDays(1))`. The event waits in the outbox, so it survives a restart, and arrives at most `PollingInterval` late. It cannot be taken back: let its handler check whether it still matters.
@@ -345,7 +346,7 @@ An event handler can inject `ICurrentEvent`, with the `Id` of the event and the 
 | `BatchSize` | 20 | How many rows are claimed at a time |
 | `MaxAttempts` | 10 | How often a delivery is tried |
 | `RetryDelay` | 2, 4, 8 ... seconds, at most an hour | How long to wait after a failed attempt |
-| `LockDuration` | 5 minutes | How long a claimed row stays claimed |
+| `LockDuration` | 5 minutes | How long a claimed row stays claimed, and the longest that a handler may run |
 | `MaxDepth` | 10 | How deep events may raise each other |
 | `RememberReceivedFor` | 7 days | How long an event from a broker is remembered in [the inbox](#the-inbox-table), to skip it when it arrives again |
 | `SerializerOptions` | `JsonSerializerOptions.Default` | How events are written as JSON and read back; the rows that wait and the other apps on a broker must understand it too |
@@ -393,7 +394,7 @@ public static class RetryGivenUpEvents
 | `RetryAllAsync()` | Delivers all of them again, such as after a mail server was down |
 | `RemoveAsync(id)` | Removes one for good |
 
-The `id` is that of the row, `OutboxMessage.Id`: a delivery is one event for one handler, so the handlers that succeeded do not run again. The calls work on their own, outside the transaction of the Command. The rows hold the contents of the events and their users: show them only to who may see those.
+The `id` is that of the row, `OutboxMessage.Id`: a delivery is one event for one handler, so the handlers that succeeded do not run again. The calls work on their own connection, outside the transaction of the Command. SQLite lets one connection write at a time, so there such a Command would wait for itself, and fail: call `IGivenUpEvents` outside the Dispatcher instead, after checking the user yourself. The rows hold the contents of the events and their users: show them only to who may see those.
 
 ### The outbox table
 
@@ -401,10 +402,10 @@ Every transaction provider stores the outbox in its own database, in the transac
 
 - **EF Core**: map it with `modelBuilder.AddDispatcherOutbox()` in `OnModelCreating`, and add a migration.
 - **Dapper**: create the table `DispatcherOutbox` with the script below. `WithDapperOutboxTable("dispatcher.Outbox")` chooses another name. The SQL works in SQL Server, PostgreSQL, MySQL and SQLite, with parameters that start with `@`.
-- **NHibernate**: map it with `configuration.AddDispatcherOutbox()` before `BuildSessionFactory()`, and create the table with the script below, or with `SchemaUpdate`.
-- **A provider of your own**: implement `IOutbox`, working in the transaction of your provider, and choose it with `WithOutbox<TOutbox>()`. `GetStatusAsync` is only needed for the health check, and the three `GivenUp` methods only for `IGivenUpEvents`: without them, those throw a `NotSupportedException`.
+- **NHibernate**: map it with `configuration.AddDispatcherOutbox()` before `BuildSessionFactory()`, and create the table with the script below. In SQL Server and SQLite, `SchemaUpdate` can create it too; in PostgreSQL and MySQL it chooses types that do not fit.
+- **A provider of your own**: implement `IOutbox`, working in the transaction of your provider, and choose it with `WithOutbox<TOutbox>()`. `ReleaseAsync` is optional: without it, what was claimed when the app stops waits until its claim passes. `GetStatusAsync` is only needed for the health check, and the three `GivenUp` methods only for `IGivenUpEvents`: without them, those throw a `NotSupportedException`.
 
-For SQL Server; use `uuid`, `text` and `timestamptz` in PostgreSQL:
+For SQL Server. In PostgreSQL, use `uuid`, `varchar`, `text` for the payload and `timestamptz`; in MySQL, `char(36)`, `varchar`, `longtext` for the payload and `datetime(6)`:
 
 ```sql
 CREATE TABLE DispatcherOutbox (
@@ -432,8 +433,8 @@ Only for an app that gets its events through a message broker: RabbitMQ or Azure
 
 - **EF Core**: `modelBuilder.AddDispatcherOutbox().AddDispatcherInbox()`, and add a migration.
 - **Dapper**: create the table with the script below, and call `WithDapperInboxTable()` after `WithDapper`.
-- **NHibernate**: `configuration.AddDispatcherOutbox().AddDispatcherInbox()`, and create the table with the script below, or with `SchemaUpdate`.
-- **A provider of your own**: implement `RemembersReceived`, `ReceiveAsync` and `ForgetReceivedAsync` of `IOutbox`.
+- **NHibernate**: `configuration.AddDispatcherOutbox().AddDispatcherInbox()`, and create the table with the script below, or in SQL Server and SQLite with `SchemaUpdate`.
+- **A provider of your own**: implement `RemembersReceived`, `HasReceivedAsync`, `ReceiveAsync` and `ForgetReceivedAsync` of `IOutbox`.
 
 ```sql
 CREATE TABLE DispatcherInbox (
@@ -469,8 +470,10 @@ The outbox then holds one row per event. The Dispatcher publishes it to the dura
 - The instances of one app share its queues, so one of them handles each event. Another app on the same exchange, with its own `QueuePrefix`, gets every event too.
 - The body is the event as JSON. The event's id is the message id; the user, the depth and the trace travel in headers. Another app reads the event into a type with the same name: give the event an `[EventName]`, and each app a type of its own.
 - RabbitMQ may bring an event twice. With [the inbox table](#the-inbox-table) the second one is skipped; without it, only while the first waits in the outbox.
-- The queues exist once the app has started for the first time: an event published before then does not reach them.
-- A message that is no event of Net.Dispatcher is rejected, and goes to the dead-letter exchange of its queue, if it has one: `options.QueueArguments["x-dead-letter-exchange"] = "dead-letters"`. RabbitMQ refuses to declare a queue that exists already with other arguments, so set a policy on RabbitMQ for those.
+- An app publishes its first event only once its own queues exist. The queues of another app exist once that one has started for the first time: an event published before then does not reach them.
+- After a lost connection, or when someone deletes a queue, the app sets up its queues and consumers again within seconds. It does that itself, so the automatic recovery of RabbitMQ.Client stays off.
+- A queue keeps the bindings of events that its handler no longer handles, since another version of the app may still run. Such an event is logged, tried and given up: remove its binding in RabbitMQ once no version handles it anymore.
+- A message that is no event of Net.Dispatcher is rejected, and goes to the dead-letter exchange of its queue, if it has one: `options.QueueArguments["x-dead-letter-exchange"] = "dead-letters"`. RabbitMQ cannot change the arguments of a queue that exists already: the app uses it as it is, and logs a warning. Set a policy in RabbitMQ for those.
 - `QueueArguments` can also make the queues quorum queues, with `["x-queue-type"] = "quorum"`. RabbitMQ 4 drops a message of a quorum queue after 20 redeliveries, so an event may get lost while the database is down for long: raise `x-delivery-limit`, or set a dead-letter exchange.
 - `ConfigureConnection` changes the `ConnectionFactory`, such as for a client certificate: `options.ConfigureConnection = factory => factory.Ssl.CertPath = "client.pfx"`.
 
@@ -496,7 +499,7 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
 
 It works as with RabbitMQ: the outbox publishes to the topic, and each event handler has a subscription of its own, named after `SubscriptionPrefix` and the handler, with a rule for each event it handles. What arrives there goes into the outbox, and from there to the handler.
 
-- The app creates the topic, the subscriptions and the rules, which needs the role Azure Service Bus Data Owner. With `CreateEntities = false`, you create them, and the app needs only the roles to send and to receive.
+- The app creates the topic, the subscriptions and the rules, which needs the role Azure Service Bus Data Owner. With `CreateEntities = false`, you create them, and the app needs only the roles to send and to receive. After you rename a handler, remove the rules of its old subscription yourself; what is left in it is still delivered.
 - Azure allows 50 characters for the name of a subscription. Of a longer name the end is kept, with a hash behind it; `options.SubscriptionOf(handler)` returns it. An `[EventHandlerName]` keeps it short.
 - An event may arrive twice: use [the inbox table](#the-inbox-table).
 - A message that is no event of Net.Dispatcher goes to the dead-letter queue of its subscription. So does an event that could not be stored `MaxDeliveryCount` times, 1000 by default.
@@ -645,7 +648,7 @@ What was handled is stored in the transaction of the Command, in a table of its 
 
 - **EF Core**: `modelBuilder.AddDispatcherIdempotency()` in `OnModelCreating`, and add a migration.
 - **Dapper**: create the table with the script below; `WithDapperIdempotencyTable` chooses another name.
-- **NHibernate**: `configuration.AddDispatcherIdempotency()`, and create the table with the script below, or with `SchemaUpdate`.
+- **NHibernate**: `configuration.AddDispatcherIdempotency()`, and create the table with the script below, or in SQL Server and SQLite with `SchemaUpdate`.
 - **A provider of your own**: implement `IIdempotencyStore`, and choose it with `WithIdempotencyStore<TStore>()`.
 
 ```sql
@@ -851,6 +854,12 @@ Assert.Equal(new CompleteTodo.Command(1), Assert.Single(dispatcher.SentOf<Comple
 ```
 
 `FakeEvents`, `FakeCachedResponses` and `FakeCurrentUser` are for the test of a Handler on its own. To test a Feature with its validators, its authorization and its transaction, send its Request through the real Dispatcher. More in the [readme of the package](src/Net.Dispatcher.Testing/README.md).
+
+## Upgrading from 0.11
+
+- **An event handler** that runs longer than `LockDuration`, 5 minutes by default, is cancelled and tried again later. Before, another instance could start it a second time meanwhile. Raise `LockDuration` for longer work.
+- **A handler of an interface or an abstract class of events** stops the app at the start: it never got an event.
+- **RabbitMQ**: the app restores a lost connection itself, and turns off the automatic recovery of RabbitMQ.Client, also when `ConfigureConnection` turns it on.
 
 ## Upgrading from 0.10
 

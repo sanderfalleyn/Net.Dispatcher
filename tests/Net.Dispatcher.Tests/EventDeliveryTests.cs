@@ -1,7 +1,10 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Net.Dispatcher.Tests.TestInfrastructure;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using static Net.Dispatcher.Tests.EventTestFeatures;
 
 namespace Net.Dispatcher.Tests;
@@ -132,6 +135,152 @@ public sealed class EventDeliveryTests
 
         stored.Should().OnlyContain(message => message.Payload == """{"id":"a"}""");
         events.Deliveries.Of(nameof(AddNote.RecordNoteAdded)).Should().Equal("a");
+    }
+
+    [Fact]
+    public async Task A_handler_that_runs_longer_than_the_lock_is_cancelled_and_tried_again()
+    {
+        await using var events = EventApp.Create(options => options.LockDuration = TimeSpan.FromSeconds(1));
+        events.Failures.Work = (_, _, cancellationToken) => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        await events.App.Dispatcher.SendAsync(new DoWork.Command("a"), CancellationToken);
+
+        await events.App.DeliverEventsAsync();
+        var failed = (await events.App.OutboxAsync()).Should().ContainSingle().Subject;
+        events.Failures.Work = (_, _, _) => Task.CompletedTask;
+        events.Clock.Advance(TimeSpan.FromSeconds(2));
+        await events.App.DeliverEventsAsync();
+
+        failed.Error.Should().StartWith("System.TimeoutException: The delivery took longer than the LockDuration");
+        failed.NextAttemptAt.Should().Be(events.Clock.UtcNow);
+        events.Deliveries.Of(nameof(DoWork.Worker)).Should().Equal("a");
+    }
+
+    [Fact]
+    public async Task After_a_slow_handler_the_other_rows_are_claimed_again_without_losing_an_attempt()
+    {
+        await using var events = EventApp.Create(options => options.LockDuration = TimeSpan.FromMinutes(5));
+        var attempts = new List<int>();
+        events.Failures.Work = (_, attempt, _) =>
+        {
+            // Of the five minutes, the next row of the batch would have four left.
+            events.Clock.Advance(TimeSpan.FromMinutes(1));
+            attempts.Add(attempt);
+            return Task.CompletedTask;
+        };
+        await events.App.Dispatcher.SendAsync(new DoWork.Command("a"), CancellationToken);
+        await events.App.Dispatcher.SendAsync(new DoWork.Command("b"), CancellationToken);
+
+        await events.App.DeliverEventsAsync();
+
+        events.Deliveries.Of(nameof(DoWork.Worker)).Should().BeEquivalentTo("a", "b");
+        attempts.Should().Equal(1, 1);
+        (await events.App.OutboxAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task When_the_app_stops_what_was_claimed_and_not_delivered_is_given_back()
+    {
+        await using var events = EventApp.Create();
+        using var stopping = new CancellationTokenSource();
+        events.Failures.Work = async (_, _, cancellationToken) =>
+        {
+            await stopping.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+        };
+        await events.App.Dispatcher.SendAsync(new DoWork.Command("a"), CancellationToken);
+        await events.App.Dispatcher.SendAsync(new DoWork.Command("b"), CancellationToken);
+
+        var deliver = () => events.App.Services.GetRequiredService<Events.OutboxDelivery>().DeliverDueAsync(stopping.Token);
+
+        await deliver.Should().ThrowAsync<OperationCanceledException>();
+        (await events.App.OutboxAsync()).Should().HaveCount(2).And.OnlyContain(row => row.Attempts == 0 && row.NextAttemptAt == events.Clock.UtcNow && row.Error == null);
+    }
+
+    [Fact]
+    public async Task An_event_whose_delivery_never_ends_is_given_up_too()
+    {
+        await using var events = EventApp.Create(options => options.MaxAttempts = 2);
+        await events.App.Dispatcher.SendAsync(new DoWork.Command("a"), CancellationToken);
+
+        // The app went down during both attempts: they were counted, and nothing else was recorded.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await using var scope = events.App.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IOutbox>().ClaimAsync(1, events.Clock.UtcNow, events.Clock.UtcNow, CancellationToken);
+        }
+
+        await events.App.DeliverEventsAsync();
+
+        var row = (await events.App.OutboxAsync()).Should().ContainSingle().Subject;
+        row.NextAttemptAt.Should().BeNull();
+        row.Error.Should().Contain("Its delivery began 2 times and never came to an end");
+        events.Deliveries.All.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_event_that_another_instance_delivered_is_left()
+    {
+        var outbox = OutboxWith("a");
+        outbox.RemoveAsync(default, default).ReturnsForAnyArgs(false);
+        await using var events = EventApp.Create(more: (dispatcher, _) => dispatcher.Services.Replace(ServiceDescriptor.Scoped(_ => outbox)));
+
+        await events.App.DeliverEventsAsync();
+
+        events.Deliveries.All.Should().BeEmpty();
+        await outbox.DidNotReceiveWithAnyArgs().FailAsync(default, default!, default, default);
+    }
+
+    [Fact]
+    public async Task A_failure_that_cannot_be_recorded_does_not_hold_up_the_other_events()
+    {
+        var outbox = OutboxWith("a", "b");
+        outbox.RemoveAsync(default, default).ReturnsForAnyArgs(true);
+        outbox.FailAsync(default, default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("The database is down."));
+        await using var events = EventApp.Create(more: (dispatcher, _) => dispatcher.Services.Replace(ServiceDescriptor.Scoped(_ => outbox)));
+        events.Failures.Work = (subject, _, _) => subject is "a" ? throw new InvalidOperationException("Failed.") : Task.CompletedTask;
+
+        await events.App.DeliverEventsAsync();
+
+        events.Deliveries.Of(nameof(DoWork.Worker)).Should().Equal("b");
+    }
+
+    [Fact]
+    public async Task An_event_that_was_received_under_an_old_name_of_the_handler_is_recognized()
+    {
+        await using var events = EventApp.Create();
+        var receiver = events.App.Services.GetRequiredService<IEventReceiver>();
+        var envelope = new EventEnvelope(Guid.NewGuid(), EventNames.Of(typeof(DoWork.WorkAsked)), """{"Id":"a"}""", UserId: null, UserName: null, Depth: 1);
+
+        // As the version of the app from before the rename stored it.
+        await receiver.ReceiveAsync(envelope, "old-work", CancellationToken);
+        await events.App.DeliverEventsAsync();
+        await receiver.ReceiveAsync(envelope, "work", CancellationToken);
+        await events.App.DeliverEventsAsync();
+
+        events.Deliveries.Of(nameof(DoWork.Worker)).Should().Equal("a");
+    }
+
+    [Fact]
+    public void A_handler_of_an_interface_would_never_get_an_event()
+    {
+        var register = () => new ServiceCollection().AddDispatcher([typeof(EveryEvent)]).WithEvents();
+
+        register.Should().Throw<InvalidOperationException>().WithMessage("*EventDeliveryTests.EveryEvent handles IEvent, which is an interface or an abstract class*");
+    }
+
+    /// <summary>An outbox with a row for the Worker per subject, all of them due once.</summary>
+    private static IOutbox OutboxWith(params string[] subjects)
+    {
+        IReadOnlyList<OutboxMessage> due = [.. subjects.Select(subject => new OutboxMessage(
+            Guid.NewGuid(), Guid.NewGuid(), EventNames.Of(typeof(DoWork.WorkAsked)), $$"""{"Id":"{{subject}}"}""", "work", UserId: null, UserName: null, Depth: 1, DateTime.UtcNow, Attempts: 1, DateTime.UtcNow, Error: null))];
+        var outbox = Substitute.For<IOutbox>();
+        outbox.ClaimAsync(default, default, default, default).ReturnsForAnyArgs(Task.FromResult(due), Task.FromResult<IReadOnlyList<OutboxMessage>>([]));
+        return outbox;
+    }
+
+    private sealed class EveryEvent : IEventHandler<IEvent>
+    {
+        public Task HandleAsync(IEvent @event, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private static EventEnvelope Envelope(string id) =>

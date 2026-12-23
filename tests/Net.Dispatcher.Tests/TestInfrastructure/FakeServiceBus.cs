@@ -99,6 +99,8 @@ public sealed class FakeServiceBus
             return new FakeProcessor(bus, subscriptionName);
         }
 
+        public override ServiceBusReceiver CreateReceiver(string topicName, string subscriptionName) => new FakeReceiver(bus, subscriptionName);
+
         public override ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
@@ -126,6 +128,11 @@ public sealed class FakeServiceBus
         public override Task AbandonMessageAsync(ServiceBusReceivedMessage message, IDictionary<string, object>? propertiesToModify = null, CancellationToken cancellationToken = default) => Settle(message, "abandoned");
 
         public override Task DeadLetterMessageAsync(ServiceBusReceivedMessage message, string deadLetterReason, string? deadLetterErrorDescription = null, CancellationToken cancellationToken = default) => Settle(message, "dead-lettered");
+
+        public override Task<ServiceBusReceivedMessage> PeekMessageAsync(long? fromSequenceNumber = null, CancellationToken cancellationToken = default) =>
+            bus.Subscriptions.ContainsKey(subscription) ? Task.FromResult<ServiceBusReceivedMessage>(null!) : throw new ServiceBusException("There is no such subscription.", ServiceBusFailureReason.MessagingEntityNotFound);
+
+        public override Task CloseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         private Task Settle(ServiceBusReceivedMessage message, string how)
         {

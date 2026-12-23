@@ -3,7 +3,11 @@ using RabbitMQ.Client;
 
 namespace Net.Dispatcher;
 
-/// <summary>The one connection of the app to RabbitMQ, opened when it is first needed. RabbitMQ.Client recovers it after a failure.</summary>
+/// <summary>
+/// The one connection of the app to RabbitMQ, opened when it is first needed, and again after it was lost. The recovery of
+/// RabbitMQ.Client stays off: it also brings back what is gone from the server, such as the consumer of a queue that someone
+/// deleted, and then fails forever. Here, whoever needs a channel sets up what it needs.
+/// </summary>
 internal sealed class RabbitMqConnection(RabbitMqOptions options) : IAsyncDisposable
 {
     public const string UserIdHeader = "net-dispatcher-user-id";
@@ -22,8 +26,16 @@ internal sealed class RabbitMqConnection(RabbitMqOptions options) : IAsyncDispos
         var channel = await open.CreateChannelAsync(
             new CreateChannelOptions(publisherConfirmationsEnabled: confirmPublishing, publisherConfirmationTrackingEnabled: confirmPublishing),
             cancellationToken);
-        await channel.ExchangeDeclareAsync(options.Exchange, ExchangeType.Topic, durable: true, autoDelete: false, cancellationToken: cancellationToken);
-        return channel;
+        try
+        {
+            await channel.ExchangeDeclareAsync(options.Exchange, ExchangeType.Topic, durable: true, autoDelete: false, cancellationToken: cancellationToken);
+            return channel;
+        }
+        catch
+        {
+            await channel.DisposeAsync();
+            throw;
+        }
     }
 
     public static string? Text(IDictionary<string, object?>? headers, string name) =>
@@ -40,7 +52,7 @@ internal sealed class RabbitMqConnection(RabbitMqOptions options) : IAsyncDispos
     {
         if (connection is { } open)
         {
-            await open.CloseAsync();
+            // Closes it too, when it is still open.
             await open.DisposeAsync();
         }
 
@@ -49,15 +61,23 @@ internal sealed class RabbitMqConnection(RabbitMqOptions options) : IAsyncDispos
 
     private async Task<IConnection> ConnectAsync(CancellationToken cancellationToken)
     {
-        if (connection is { } existing) return existing;
+        if (connection is { IsOpen: true } existing) return existing;
 
         await gate.WaitAsync(cancellationToken);
         try
         {
-            if (connection is { } opened) return opened;
+            if (connection is { IsOpen: true } opened) return opened;
+
+            if (connection is { } lost)
+            {
+                connection = null;
+                await lost.DisposeAsync();
+            }
 
             var factory = new ConnectionFactory { Uri = options.Uri!, ClientProvidedName = "Net.Dispatcher" };
             options.ConfigureConnection?.Invoke(factory);
+            factory.AutomaticRecoveryEnabled = false;
+            factory.TopologyRecoveryEnabled = false;
             connection = await factory.CreateConnectionAsync(cancellationToken);
             return connection;
         }

@@ -67,6 +67,31 @@ public sealed class OutboxProviderTests
 
     [Theory]
     [MemberData(nameof(Providers))]
+    public async Task A_row_that_is_given_back_is_due_again_with_its_attempt_taken_back(string provider)
+    {
+        await using var app = CreateApp(provider, out var clock);
+        await app.Dispatcher.SendAsync(CommandOf(provider, "a"), CancellationToken);
+        var now = clock.UtcNow;
+        var first = (await WithOutboxAsync(app, outbox => outbox.ClaimAsync(10, now, now.AddMinutes(5), CancellationToken))).Single();
+        await WithOutboxAsync(app, outbox => ReleaseAsync(outbox, first));
+        var second = (await WithOutboxAsync(app, outbox => outbox.ClaimAsync(10, now, now.AddMinutes(5), CancellationToken))).Single();
+        var third = (await WithOutboxAsync(app, outbox => outbox.ClaimAsync(10, now.AddMinutes(5), now.AddMinutes(10), CancellationToken))).Single();
+
+        // The claim of the second one has passed, and another instance has the row now.
+        await WithOutboxAsync(app, outbox => ReleaseAsync(outbox, second));
+
+        (first.Attempts, second.Attempts, third.Attempts).Should().Be((1, 1, 2));
+        (await app.OutboxAsync()).Should().ContainSingle().Which.Should().Match<OutboxMessage>(row => row.Attempts == 2 && row.NextAttemptAt == now.AddMinutes(10));
+
+        async Task<bool> ReleaseAsync(IOutbox outbox, OutboxMessage message)
+        {
+            await outbox.ReleaseAsync(message, now, CancellationToken);
+            return true;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
     public async Task A_failure_records_the_error_and_when_to_try_again(string provider)
     {
         await using var app = CreateApp(provider, out var clock);

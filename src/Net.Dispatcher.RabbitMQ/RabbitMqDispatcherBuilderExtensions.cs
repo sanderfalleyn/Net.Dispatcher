@@ -32,6 +32,7 @@ public static class RabbitMqDispatcherBuilderExtensions
         builder.WithEventPublisher<RabbitMqPublisher>();
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<RabbitMqConnection>();
+        builder.Services.AddSingleton<RabbitMqTopology>();
         builder.Services.AddHostedService<RabbitMqConsumerService>();
         return builder;
     }
@@ -60,13 +61,15 @@ public sealed class RabbitMqOptions
 
     /// <summary>
     /// The arguments of the queues, such as <c>x-dead-letter-exchange</c> for messages that are no event of Net.Dispatcher.
-    /// RabbitMQ refuses to declare a queue that exists with other arguments: delete the queue first, or use a policy instead.
+    /// RabbitMQ cannot change those of a queue that exists: the Dispatcher then uses the queue as it is, and logs a warning.
+    /// Delete the queue once it is empty, or use a policy instead.
     /// </summary>
     public IDictionary<string, object?> QueueArguments { get; } = new Dictionary<string, object?>();
 
     /// <summary>
     /// Changes how the app connects, after the Dispatcher has set <see cref="Uri"/>: such as the client certificate in
-    /// <see cref="ConnectionFactory.Ssl"/>, or the heartbeat.
+    /// <see cref="ConnectionFactory.Ssl"/>, or the heartbeat. The Dispatcher restores a lost connection itself, so the
+    /// automatic recovery of RabbitMQ.Client stays off.
     /// </summary>
     public Action<ConnectionFactory>? ConfigureConnection { get; set; }
 }

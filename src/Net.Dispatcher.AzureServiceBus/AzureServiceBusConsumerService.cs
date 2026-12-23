@@ -49,7 +49,15 @@ internal sealed class AzureServiceBusConsumerService(
                     {
                         if (await entities.CloseOldSubscriptionAsync(oldName, stoppingToken))
                         {
-                            AzureServiceBusLog.TakingInOldSubscription(logger, oldName, subscription.Handler);
+                            if (options.CreateEntities)
+                            {
+                                AzureServiceBusLog.TakingInOldSubscription(logger, oldName, subscription.Handler);
+                            }
+                            else
+                            {
+                                AzureServiceBusLog.TakingInOpenSubscription(logger, oldName, subscription.Handler);
+                            }
+
                             await StartAsync(oldName, subscription.Handler, stoppingToken);
                         }
                     }
@@ -163,6 +171,9 @@ internal static partial class AzureServiceBusLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Event} for {Handler} could not be stored in the outbox; it goes back to its subscription in {DelaySeconds} seconds")]
     public static partial void CannotStore(ILogger logger, Exception exception, string @event, string handler, double delaySeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The subscription {Subscription} has an old name of {Handler}, and what arrives in it goes to that handler. CreateEntities is false, so remove its rules yourself: until then, new events arrive in both subscriptions. Delete it once it is empty, and remove the alias")]
+    public static partial void TakingInOpenSubscription(ILogger logger, string subscription, string handler);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The subscription {Subscription} has an old name of {Handler}: it gets no new events, and what is left in it goes to that handler. Delete the subscription once it is empty, and remove the alias")]
     public static partial void TakingInOldSubscription(ILogger logger, string subscription, string handler);

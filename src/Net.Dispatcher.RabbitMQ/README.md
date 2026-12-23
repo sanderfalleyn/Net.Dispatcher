@@ -24,12 +24,14 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
 | `QueuePrefix` | None | Goes before the name of each handler, to name its queue. Give every app its own |
 | `PrefetchCount` | 10 | How many events a queue hands out before they are acknowledged |
 | `RedeliveryDelay` | 5 seconds | How long an event that could not be stored waits before it goes back to its queue |
-| `QueueArguments` | None | The arguments of the queues, such as `x-dead-letter-exchange` |
+| `QueueArguments` | None | The arguments of new queues, such as `x-dead-letter-exchange`; a queue that exists is used as it is |
 | `ConfigureConnection` | None | Changes the `ConnectionFactory`, such as for a client certificate |
 
-The instances of one app share its queues, so one of them handles each event; another app, with its own `QueuePrefix`, gets every event too. The queues exist once the app has started for the first time. An event may arrive twice: add [the inbox table](https://github.com/sanderfalleyn/Net.Dispatcher#the-inbox-table) to your database, and the second one is skipped.
+The instances of one app share its queues, so one of them handles each event; another app, with its own `QueuePrefix`, gets every event too. An app publishes its first event only once its own queues exist; those of another app exist once that one has started for the first time. An event may arrive twice: add [the inbox table](https://github.com/sanderfalleyn/Net.Dispatcher#the-inbox-table) to your database, and the second one is skipped.
 
 The trace of a Command travels in the header `traceparent`, so the handlers in another app join it. Give an event that other apps receive an `[EventName]`, and change it with an alias: see [Names](https://github.com/sanderfalleyn/Net.Dispatcher#names). The queue of an old name of a handler is unbound, and what is left in it is still delivered.
+
+After a lost connection, or when someone deletes a queue, the app sets up its queues and consumers again by itself.
 
 `builder.Services.AddHealthChecks().AddDispatcherRabbitMq()` adds a health check that fails when RabbitMQ does not answer.
 

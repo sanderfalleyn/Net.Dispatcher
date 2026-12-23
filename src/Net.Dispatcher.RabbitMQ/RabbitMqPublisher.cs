@@ -9,7 +9,7 @@ namespace Net.Dispatcher;
 /// Publishes an event to the exchange, persistent, and returns once RabbitMQ confirms it: the outbox removes it only then.
 /// The body is the event as JSON; the user and the depth travel in headers.
 /// </summary>
-internal sealed class RabbitMqPublisher(RabbitMqConnection connection, RabbitMqOptions options) : IEventPublisher, IAsyncDisposable
+internal sealed class RabbitMqPublisher(RabbitMqConnection connection, RabbitMqTopology topology, RabbitMqOptions options) : IEventPublisher, IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private IChannel? channel;
@@ -48,6 +48,9 @@ internal sealed class RabbitMqPublisher(RabbitMqConnection connection, RabbitMqO
         await gate.WaitAsync(cancellationToken);
         try
         {
+            // The first event of a new app may come before its consumer has set up the queues.
+            await topology.EnsureAllAsync(cancellationToken);
+
             if (channel is not { IsClosed: false })
             {
                 if (channel is { } closed)

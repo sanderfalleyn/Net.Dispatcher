@@ -15,7 +15,7 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
     .WithNHibernate();
 ```
 
-For the events of `WithEvents`, map the outbox before you build the session factory, and create its table with the script in the [Net.Dispatcher README](https://github.com/sanderfalleyn/Net.Dispatcher#the-outbox-table), or with `SchemaUpdate`; the events of a Command are saved in its transaction:
+For the events of `WithEvents`, map the outbox before you build the session factory, and create its table with the script in the [Net.Dispatcher README](https://github.com/sanderfalleyn/Net.Dispatcher#the-outbox-table), or in SQL Server and SQLite with `SchemaUpdate`; the events of a Command are saved in its transaction:
 
 ```csharp
 configuration.AddDispatcherOutbox(); // and .AddDispatcherInbox() with a message broker, .AddDispatcherIdempotency() for WithIdempotency

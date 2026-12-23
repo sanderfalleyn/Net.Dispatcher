@@ -32,9 +32,9 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
 | `AdministrationConnectionString` | None | For the emulator, which creates topics and subscriptions on another port |
 
 - **Topics need the Standard or Premium tier.**
-- **Creating the topic and the subscriptions needs the role Azure Service Bus Data Owner**, or a connection string with the Manage right. With `CreateEntities = false`, the roles Data Sender and Data Receiver are enough. You then create a subscription per handler, with the name that `options.SubscriptionOf(EventNames.Of(typeof(SendInvoice)))` returns, and a correlation rule on the subject for each event it handles, instead of the `$Default` rule.
+- **Creating the topic and the subscriptions needs the role Azure Service Bus Data Owner**, or a connection string with the Manage right. With `CreateEntities = false`, the roles Data Sender and Data Receiver are enough. You then create a subscription per handler, with the name that `options.SubscriptionOf(EventNames.Of(typeof(SendInvoice)))` returns, and a correlation rule on the subject for each event it handles, instead of the `$Default` rule. After you rename a handler, remove the rules of its old subscription; what is left in it is still delivered.
 - **The name of a subscription has at most 50 characters.** Of a longer name the end is kept, with a hash behind it. An `[EventHandlerName]` keeps it short and readable.
-- **The instances of one app share its subscriptions**, so one of them handles each event; another app, with its own `SubscriptionPrefix`, gets every event too. A subscription exists once the app has started for the first time.
+- **The instances of one app share its subscriptions**, so one of them handles each event; another app, with its own `SubscriptionPrefix`, gets every event too. An app publishes its first event only once its own subscriptions exist; those of another app exist once that one has started for the first time.
 - **An event may arrive twice**: add [the inbox table](https://github.com/sanderfalleyn/Net.Dispatcher#the-inbox-table) to your database, and the second one is skipped.
 - **An event is as large as its tier allows**: 256 KB in Standard. A larger one stays in the outbox until the Dispatcher gives it up.
 

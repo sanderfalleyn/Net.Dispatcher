@@ -52,13 +52,13 @@ public interface ICurrentEvent
 /// implements this interface. Each handler runs on its own, in a transaction of its own: it may change data and raise events
 /// itself, and when it fails, the Dispatcher tries it again later without running the other handlers again.
 /// </summary>
-/// <typeparam name="TEvent">The event it reacts to.</typeparam>
+/// <typeparam name="TEvent">The event it reacts to: exactly this type, not the events that derive from it.</typeparam>
 public interface IEventHandler<in TEvent>
     where TEvent : IEvent
 {
     /// <summary>Reacts to <paramref name="event"/>.</summary>
     /// <param name="event">What happened.</param>
-    /// <param name="cancellationToken">Cancels the handler when the app stops.</param>
+    /// <param name="cancellationToken">Cancels the handler when the app stops, or when it runs longer than <see cref="EventOptions.LockDuration"/>.</param>
     /// <returns>A task that completes when the handler is done.</returns>
     Task HandleAsync(TEvent @event, CancellationToken cancellationToken);
 }
@@ -165,10 +165,31 @@ public interface IOutbox
     Task FailAsync(Guid id, string error, DateTime? nextAttemptAt, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gives back a row that was claimed and not delivered, because the app stops: takes back the attempt, and makes it due at
+    /// <paramref name="nextAttemptAt"/>. Only while the row still has the attempts of <paramref name="message"/>: otherwise
+    /// another instance has claimed it. By default this does nothing, and the row is due again once its claim passes.
+    /// </summary>
+    /// <param name="message">The row, as <see cref="ClaimAsync"/> returned it.</param>
+    /// <param name="nextAttemptAt">When it is due, in UTC.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>A task that completes when it is given back.</returns>
+    Task ReleaseAsync(OutboxMessage message, DateTime nextAttemptAt, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
     /// Whether <see cref="ReceiveAsync"/> also recognizes an event whose handler has run already, which takes a table of
     /// its own, the inbox. Default false.
     /// </summary>
     bool RemembersReceived => false;
+
+    /// <summary>
+    /// Whether <paramref name="handler"/> received this event before: for the names a handler had earlier, which
+    /// <see cref="ReceiveAsync"/> does not know. By default only while its row waits: see <see cref="ContainsAsync"/>.
+    /// </summary>
+    /// <param name="eventId">The id of the event.</param>
+    /// <param name="handler">The name of the handler.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>True when it did.</returns>
+    Task<bool> HasReceivedAsync(Guid eventId, string handler, CancellationToken cancellationToken) => ContainsAsync(eventId, handler, cancellationToken);
 
     /// <summary>
     /// Adds the row of an event that a message broker brought, in the transaction that runs, unless its handler received the
@@ -319,7 +340,10 @@ public sealed class EventOptions
     /// <summary>How often a delivery is tried before the Dispatcher gives up on it; default 10.</summary>
     public int MaxAttempts { get; set; } = 10;
 
-    /// <summary>How long a claimed row stays claimed, so another instance does not deliver it at the same time; default 5 minutes.</summary>
+    /// <summary>
+    /// How long a claimed row stays claimed, so another instance does not deliver it at the same time; default 5 minutes. It
+    /// is also the longest that an event handler may run: after that its token is cancelled, and it is tried again later.
+    /// </summary>
     public TimeSpan LockDuration { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>How long to wait after the given failed attempt, 1 for the first; default 2, 4, 8 ... seconds, at most an hour.</summary>
