@@ -5,3 +5,4 @@ Net.Dispatcher.ICachedRequest.CacheTags.get -> System.Collections.Generic.IEnume
 Net.Dispatcher.ICachedRequest.IsSameForEveryUser.get -> bool
 Net.Dispatcher.ICachedResponses
 Net.Dispatcher.ICachedResponses.Forget(params System.Collections.Generic.IEnumerable<string!>! tags) -> void
+Net.Dispatcher.DispatcherOptions.AddAssembly(System.Reflection.Assembly! assembly) -> Net.Dispatcher.DispatcherOptions!

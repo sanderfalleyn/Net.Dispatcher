@@ -37,14 +37,14 @@ public interface ICachedRequest
     bool IsSameForEveryUser => false;
 }
 
-/// <summary>The cached Responses of every <see cref="ICachedRequest"/>. The Handler of a Command injects it.</summary>
+/// <summary>The cached Responses of every <see cref="ICachedRequest"/>. The Handler of a Command, or an event handler, injects it.</summary>
 public interface ICachedResponses
 {
     /// <summary>
-    /// Forgets every Response with one of <paramref name="tags"/>, for all users, once the Command that calls this has
-    /// committed. Outside a Command, such as in an event handler, call <c>RemoveByTagAsync</c> of the <c>HybridCache</c>.
+    /// Forgets every Response with one of <paramref name="tags"/>, for all users, once the transaction of the Handler that
+    /// calls this is over.
     /// </summary>
     /// <param name="tags">The tags, as in <see cref="ICachedRequest.CacheTags"/>.</param>
-    /// <exception cref="InvalidOperationException">It was called outside a Command, or the app has no <c>HybridCache</c>.</exception>
+    /// <exception cref="InvalidOperationException">It was called outside a Command and outside an event handler, or the app has no <c>HybridCache</c>.</exception>
     void Forget(params IEnumerable<string> tags);
 }

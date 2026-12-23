@@ -94,6 +94,6 @@ jobs:
         with:
           user: ${{ secrets.NUGET_USER }}
 
-      # Also pushes the symbols package (.snupkg) next to it.
+      # Also pushes the symbols package (.snupkg) next to it. A second run skips what the first one published.
       - name: Push
-        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

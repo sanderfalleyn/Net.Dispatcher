@@ -73,6 +73,121 @@ public static class AuthorizationTestFeatures
     }
 }
 
+/// <summary>Authorization that an app writes once for many Requests: an attribute with a requirement, and authorizers for an interface.</summary>
+public static class SharedAuthorizationTestFeatures
+{
+    public interface ITenantRequest
+    {
+        string Tenant { get; }
+    }
+
+    public interface ILockable
+    {
+        bool Locked { get; }
+    }
+
+    /// <summary>The way of ASP.NET Core to write an attribute with a value of its own.</summary>
+    [AttributeUsage(AttributeTargets.Class)]
+    public sealed class MinimumAgeAttribute(int age) : AuthorizeAttribute, IAuthorizationRequirement, IAuthorizationRequirementData
+    {
+        public int Age => age;
+
+        public IEnumerable<IAuthorizationRequirement> GetRequirements() => [this];
+    }
+
+    /// <summary>Only a requirement, without the [Authorize] that the other one derives from.</summary>
+    [AttributeUsage(AttributeTargets.Class)]
+    public sealed class OnlyOnAttribute(string day) : Attribute, IAuthorizationRequirement, IAuthorizationRequirementData
+    {
+        public string Day => day;
+
+        public IEnumerable<IAuthorizationRequirement> GetRequirements() => [this];
+    }
+
+    public sealed class MinimumAgeHandler : AuthorizationHandler<MinimumAgeAttribute>
+    {
+        protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, MinimumAgeAttribute requirement)
+        {
+            if (int.TryParse(context.User.FindFirstValue("age"), out var age) && age >= requirement.Age)
+            {
+                context.Succeed(requirement);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>It is always Monday here.</summary>
+    public sealed class OnlyOnHandler : AuthorizationHandler<OnlyOnAttribute>
+    {
+        protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, OnlyOnAttribute requirement)
+        {
+            if (requirement.Day is "Monday")
+            {
+                context.Succeed(requirement);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    public sealed class TenantAuthorizer(ICurrentUser user) : IRequestAuthorizer<ITenantRequest>
+    {
+        public Task<bool> IsAllowedAsync(ITenantRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(user.Principal.HasClaim("tenant", request.Tenant));
+    }
+
+    public sealed class LockAuthorizer<TRequest> : IRequestAuthorizer<TRequest>
+        where TRequest : ILockable
+    {
+        public Task<bool> IsAllowedAsync(TRequest request, CancellationToken cancellationToken) => Task.FromResult(!request.Locked);
+    }
+
+    public static class BuyWine
+    {
+        [MinimumAge(18)]
+        public sealed record Command : ICommand;
+
+        public sealed class Handler : ICommandHandler<Command>
+        {
+            public Task HandleAsync(Command command, CancellationToken cancellationToken) => Task.CompletedTask;
+        }
+    }
+
+    public static class MondayOffer
+    {
+        [OnlyOn("Monday")]
+        public sealed record Command : ICommand;
+
+        public sealed class Handler : ICommandHandler<Command>
+        {
+            public Task HandleAsync(Command command, CancellationToken cancellationToken) => Task.CompletedTask;
+        }
+    }
+
+    public static class SundayOffer
+    {
+        [OnlyOn("Sunday")]
+        public sealed record Command : ICommand;
+
+        public sealed class Handler : ICommandHandler<Command>
+        {
+            public Task HandleAsync(Command command, CancellationToken cancellationToken) => Task.CompletedTask;
+        }
+    }
+
+    public static class EditInvoice
+    {
+        [Authorize]
+        public sealed record Command(string Tenant, bool Locked = false) : ICommand, ITenantRequest, ILockable;
+
+        public sealed class Handler : ICommandHandler<Command>
+        {
+            public Task HandleAsync(Command command, CancellationToken cancellationToken) => Task.CompletedTask;
+        }
+    }
+}
+
 /// <summary>Features of an app that authorizes with a provider of its own: none of them has [AllowAnonymous].</summary>
 public static class OwnProviderFeatures
 {

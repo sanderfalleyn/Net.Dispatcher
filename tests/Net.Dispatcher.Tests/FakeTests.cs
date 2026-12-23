@@ -73,6 +73,18 @@ public sealed class FakeTests
     }
 
     [Fact]
+    public async Task A_forbidden_request_cannot_be_validated_either()
+    {
+        var command = new RemoveItem.Command(Guid.Empty);
+        dispatcher.Reject<RemoveItem.Command>(new ForbiddenException(typeof(RemoveItem.Command)));
+        var validate = () => dispatcher.ValidateAsync(command, CancellationToken);
+
+        await validate.Should().ThrowAsync<ForbiddenException>();
+        dispatcher.Reject<RemoveItem.Command>(new NotFoundException("Item", Guid.Empty));
+        await validate.Should().NotThrowAsync();
+    }
+
+    [Fact]
     public async Task It_takes_the_place_of_the_dispatcher()
     {
         var services = new ServiceCollection();

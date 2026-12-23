@@ -164,6 +164,35 @@ public sealed class IdempotencyTests
     }
 
     [Fact]
+    public async Task A_user_without_an_id_cannot_have_a_key_of_their_own()
+    {
+        await using var app = CreateMemoryApp(new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user-1")], "Test")));
+
+        var withKey = () => app.Dispatcher.SendAsync(new Confirm.Command("key"), CancellationToken);
+        var withoutKey = () => app.Dispatcher.SendAsync(new Pay.Command("a", Key: null), CancellationToken);
+
+        await withKey.Should().ThrowAsync<InvalidOperationException>().WithMessage("Confirm.Command has an idempotency key*has no claim*nameidentifier*");
+        await withoutKey.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task The_store_is_searched_as_the_user_who_sent_the_command()
+    {
+        var users = new List<string?>();
+        await using var app = TestApp.Create(FeatureTypes.NestedIn(typeof(IdempotencyTestFeatures)), (dispatcher, _) =>
+        {
+            dispatcher.WithIdempotency().WithIdempotencyStore<StorePerUser>();
+            dispatcher.Services.AddSingleton(users);
+            dispatcher.Services.AddScoped<INoteWriter, NoNotes>();
+            AddServices(dispatcher.Services);
+        }, Users.Admin);
+
+        await app.Dispatcher.SendAsync(new Confirm.Command("key"), CancellationToken);
+
+        users.Should().Equal("find for admin-1", "add for admin-1");
+    }
+
+    [Fact]
     public async Task The_app_does_not_start_without_a_store()
     {
         await using var app = TestApp.Create([], (dispatcher, _) => dispatcher.WithIdempotency());
@@ -203,6 +232,24 @@ public sealed class IdempotencyTests
 
         zero.Should().Throw<ArgumentException>().WithMessage("RememberFor must be positive.*");
         twice.Should().Throw<InvalidOperationException>().WithMessage("WithIdempotency was called already.");
+    }
+
+    /// <summary>A store that looks at the user, as one database per tenant would.</summary>
+    private sealed class StorePerUser(ICurrentUser user, List<string?> users) : IIdempotencyStore
+    {
+        public Task<HandledCommand?> FindAsync(string id, CancellationToken cancellationToken)
+        {
+            users.Add($"find for {user.Id}");
+            return Task.FromResult<HandledCommand?>(null);
+        }
+
+        public Task AddAsync(HandledCommand command, CancellationToken cancellationToken)
+        {
+            users.Add($"add for {user.Id}");
+            return Task.CompletedTask;
+        }
+
+        public Task<int> ForgetAsync(DateTime before, CancellationToken cancellationToken) => Task.FromResult(0);
     }
 
     private TestApp CreateApp(string provider, Action<IdempotencyOptions>? configure = null) =>

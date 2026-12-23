@@ -1,15 +1,31 @@
+using System.Reflection;
+
 namespace Net.Dispatcher;
 
 /// <summary>Options for <c>AddDispatcher</c>.</summary>
 public sealed class DispatcherOptions
 {
     private readonly List<Type> steps = [];
+    private readonly List<Assembly> assemblies = [];
+
+    internal IReadOnlyList<Assembly> Assemblies => assemblies;
 
     internal IReadOnlyList<Type> Steps => steps;
 
     internal bool UsesRequestScope { get; private set; }
 
     internal Type? AuthorizationProvider { get; private set; }
+
+    /// <summary>Also registers the Features in <paramref name="assembly"/>, next to those in the assembly that AddDispatcher gets.</summary>
+    /// <param name="assembly">Another assembly with Features.</param>
+    /// <returns>These options, to add more assemblies.</returns>
+    public DispatcherOptions AddAssembly(Assembly assembly)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+
+        assemblies.Add(assembly);
+        return this;
+    }
 
     /// <summary>
     /// Lets <typeparamref name="TProvider"/>, registered as a scoped service, decide for every Request whether the current

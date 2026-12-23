@@ -11,8 +11,12 @@ namespace Net.Dispatcher.Forms;
 /// </summary>
 public sealed class DispatcherValidation(IDispatcher dispatcher) : ComponentBase, IDisposable
 {
+    private readonly HashSet<FieldIdentifier> changed = [];
     private EditContext? editContext;
     private ValidationMessageStore? messages;
+
+    // The number of the latest validation or submit: a slower one before it has nothing to say anymore.
+    private int latest;
 
     [CascadingParameter]
     private EditContext? CurrentEditContext { get; set; }
@@ -69,18 +73,32 @@ public sealed class DispatcherValidation(IDispatcher dispatcher) : ComponentBase
 
     private async Task ValidateFieldAsync(FieldIdentifier field)
     {
-        if (editContext is null || messages is null) return;
+        if (editContext is not { } form || messages is not { } store) return;
 
+        changed.Add(field);
+        var current = ++latest;
         try
         {
-            var errors = await dispatcher.ValidateAsync(editContext.Model);
-            messages.Clear(field);
-            foreach (var error in errors.Where(error => error.PropertyName == field.FieldName))
+            var errors = await dispatcher.ValidateAsync(form.Model);
+            if (current != latest) return;
+
+            // Also the fields of the validations that this one overtook.
+            foreach (var one in changed)
             {
-                messages.Add(field, error.Message);
+                store.Clear(one);
             }
 
-            editContext.NotifyValidationStateChanged();
+            foreach (var error in errors)
+            {
+                var about = FormFields.Find(form.Model, error.PropertyName);
+                if (changed.Contains(about))
+                {
+                    store.Add(about, error.Message);
+                }
+            }
+
+            changed.Clear();
+            form.NotifyValidationStateChanged();
         }
         catch (Exception exception)
         {
@@ -95,7 +113,7 @@ public sealed class DispatcherValidation(IDispatcher dispatcher) : ComponentBase
 
         foreach (var error in errors)
         {
-            messages.Add(editContext.Field(error.PropertyName), error.Message);
+            messages.Add(FormFields.Find(editContext.Model, error.PropertyName), error.Message);
         }
 
         editContext.NotifyValidationStateChanged();
@@ -103,6 +121,7 @@ public sealed class DispatcherValidation(IDispatcher dispatcher) : ComponentBase
 
     private void ClearMessages()
     {
+        Overtake();
         messages?.Clear();
         editContext?.NotifyValidationStateChanged();
     }
@@ -115,5 +134,12 @@ public sealed class DispatcherValidation(IDispatcher dispatcher) : ComponentBase
         messages?.Clear();
         editContext = null;
         messages = null;
+        Overtake();
+    }
+
+    private void Overtake()
+    {
+        latest++;
+        changed.Clear();
     }
 }

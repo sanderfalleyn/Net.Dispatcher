@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Net.Dispatcher.Steps;
 
 namespace Net.Dispatcher.Events;
 
@@ -147,7 +148,8 @@ internal sealed class OutboxDelivery(
 
         // The removal of its row, the handler's changes and its own events commit together. Removing the row first
         // locks it, so another instance of the app that claimed it too waits, finds it gone, and leaves it.
-        var raisedEvents = await services.GetRequiredService<ITransactionProvider>().RunCommandAsync(async () =>
+        var transactions = services.GetRequiredService<ITransactionProvider>();
+        var raisedEvents = await services.GetRequiredService<CachedResponses>().ForgetAfterAsync(handlerName, () => transactions.RunCommandAsync(async () =>
         {
             if (!await outbox.RemoveAsync(message.Id, cancellationToken)) throw new DeliveredElsewhereException();
 
@@ -157,7 +159,7 @@ internal sealed class OutboxDelivery(
                 return true;
             }, cancellationToken);
             return raised;
-        }, cancellationToken);
+        }, cancellationToken));
 
         if (raisedEvents)
         {

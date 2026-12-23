@@ -80,6 +80,9 @@ public sealed class ProviderTests
     {
         await using var app = TestApp.Create();
 
+        var withMessage = () => app.Dispatcher.SendAsync(new ThrowsValidationException.Request("Not today."), CancellationToken);
+        (await withMessage.Should().ThrowAsync<InvalidRequestException>()).Which.Errors.Should().Equal(new ValidationError("", "Not today."));
+
         var send = () => app.Dispatcher.SendAsync(new ThrowsValidationException.Request(), CancellationToken);
 
         (await send.Should().ThrowAsync<InvalidRequestException>())

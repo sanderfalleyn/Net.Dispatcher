@@ -11,7 +11,7 @@ public interface ICurrentUser
     /// <summary>Whether the user signed in.</summary>
     bool IsAuthenticated { get; }
 
-    /// <summary>The <see cref="ClaimTypes.NameIdentifier"/> claim, or null when the user did not sign in.</summary>
+    /// <summary>The <see cref="ClaimTypes.NameIdentifier"/> claim, or null when the user did not sign in or has no such claim.</summary>
     string? Id { get; }
 }
 

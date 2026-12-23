@@ -111,16 +111,23 @@ public static class DispatcherEndpointRouteBuilderExtensions
             return hasAuthorizer;
         }
 
-        if (services.GetService<IAuthenticationSchemeProvider>() is not null)
+        if (rules.Authorize is not [] && services.GetService<IAuthenticationSchemeProvider>() is not null)
         {
-            var schemes = rules.Authorize
-                .SelectMany(rule => rule.AuthenticationSchemes?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [])
-                .Distinct(StringComparer.Ordinal)
-                .ToArray();
-            builder.WithMetadata(new AuthorizationPolicyBuilder(schemes).RequireAuthenticatedUser().Build());
+            builder.WithMetadata(new AuthorizationPolicyBuilder(SchemesOf(rules, services)).RequireAuthenticatedUser().Build());
         }
 
         return true;
+    }
+
+    // Those of the attributes, and those of the policies they stand for, the default policy included.
+    private static string[] SchemesOf(AuthorizationRules rules, IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        var policyProvider = scope.ServiceProvider.GetRequiredService<IAuthorizationPolicyProvider>();
+
+        // Endpoints are mapped while the app starts, and not asynchronously: nothing else waits for this thread.
+        var policy = AuthorizationPolicy.CombineAsync(policyProvider, rules.Authorize).GetAwaiter().GetResult();
+        return [.. policy?.AuthenticationSchemes ?? []];
     }
 
     private static void Describe(RouteHandlerBuilder builder, RequestShape shape, bool mayRefuse)

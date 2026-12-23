@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -39,6 +40,7 @@ internal sealed class RepeatedCommandStep<TRequest, TResponse>(
     public async Task<TResponse> HandleAsync(TRequest request, Func<Task<TResponse>> next, CancellationToken cancellationToken)
     {
         if (!isCommand || KeyOf(request) is not { } key) return await next();
+        if (user is { IsAuthenticated: true, Id: null }) throw new InvalidOperationException($"{requestName} has an idempotency key, which belongs to its user, but the user who signed in has no claim {ClaimTypes.NameIdentifier}, so users cannot be told apart. Map the claim with their id to that one.");
 
         var id = Hash($"{typeof(TRequest).FullName}\n{user.Id}\n{key}");
         var requestHash = Hash(JsonSerializer.Serialize(request));
@@ -76,6 +78,9 @@ internal sealed class RepeatedCommandStep<TRequest, TResponse>(
     private async Task<HandledCommand?> FindAsync(string id, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
+
+        // The database may depend on the user, such as one per tenant.
+        scope.ServiceProvider.GetRequiredService<CurrentUser>().Principal = user.Principal;
         var store = scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
         if (await store.FindAsync(id, cancellationToken) is not { } handled) return null;
 

@@ -59,7 +59,7 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
 
 An app without FluentValidation leaves out `Net.Dispatcher.FluentValidation` and `.WithFluentValidation()`, and then has no FluentValidation installed. The same goes for the database packages.
 
-`AddDispatcher` registers every Handler and every `IRequestValidator<TRequest>` in the assembly, and every class whose name ends in `Query`. It returns a builder on which you choose the [transactions](#transactions) and the [validation](#validation).
+`AddDispatcher` registers every Handler, `IRequestValidator<TRequest>` and `IRequestAuthorizer<TRequest>` in the assembly, and every class whose name ends in `Query`. It returns a builder on which you choose the [transactions](#transactions) and the [validation](#validation). Call it once; when the Features are in several assemblies, add the others with `options.AddAssembly(assembly)`.
 
 For a Web API, with the same packages:
 
@@ -222,7 +222,9 @@ The Dispatcher does not sign users in: it takes the user the app signed in, from
 
 ### The attributes
 
-`[Authorize]` takes the policies, roles and schemes of ASP.NET Core, which the Dispatcher checks through `IAuthorizationService`; register them with `AddAuthorization()`. It passes the Request as the resource, so a resource-based `AuthorizationHandler<TRequirement, TRequest>` of a policy can look at its data.
+`[Authorize]` takes the policies and roles of ASP.NET Core, which the Dispatcher checks through `IAuthorizationService`; register them with `AddAuthorization()`. An attribute of your own that brings its requirements, with `IAuthorizationRequirementData`, works too. The Dispatcher passes the Request as the resource, so a resource-based `AuthorizationHandler<TRequirement, TRequest>` of a policy can look at its data.
+
+An authentication scheme, such as in `[Authorize(AuthenticationSchemes = "Partner")]`, says how a user signs in, and that happens before the Dispatcher: an endpoint of [`MapGet` and the like](#endpoints) uses the schemes of its Request. The Dispatcher cannot see afterwards which scheme signed the user in, so on an endpoint that you write yourself, repeat them with `RequireAuthorization`.
 
 ### An authorizer per Request
 
@@ -249,6 +251,21 @@ public static class CompleteTodo
 ```
 
 A Request may have several; every one must allow it. They run only after the provider allowed the Request, so after `[Authorize]` the user is signed in.
+
+One authorizer can check many Requests: write it for an interface, and it runs for every Request that has that interface. The same goes for a validator.
+
+```csharp
+public interface IProjectRequest
+{
+    int ProjectId { get; }
+}
+
+public sealed class ProjectAuthorizer(AppDbContext db, ICurrentUser user) : IRequestAuthorizer<IProjectRequest>
+{
+    public Task<bool> IsAllowedAsync(IProjectRequest request, CancellationToken cancellationToken) =>
+        db.Members.AnyAsync(member => member.ProjectId == request.ProjectId && member.UserId == user.Id, cancellationToken);
+}
+```
 
 ### An authorization provider of your own
 
@@ -581,7 +598,7 @@ todo.MapDelete<DeleteTodo.Command>("");
 
 - **The route wins from the body**: `PUT /todos/5/title` renames todo 5, whatever `id` its body holds. A Command that is in the route completely needs no body.
 - **The answer** is 200 with the Response, or 204 for a Command without one. A rejected Request becomes ProblemDetails, as [Rejected Requests](#rejected-requests) shows.
-- **The Request's `[Authorize]` protects it**, so the endpoint needs no authorization of its own. An anonymous user is challenged by the authentication scheme of the app, or of the `[Authorize]`.
+- **The Request's `[Authorize]` protects it**, so the endpoint needs no authorization of its own. An anonymous user is challenged by the authentication scheme of the app, or by those of the `[Authorize]` and its policy.
 - **OpenAPI** describes the parameters, the body, the Response and every ProblemDetails answer, with `builder.Services.AddOpenApi()`.
 - **The header `Idempotency-Key`** makes a Command run once, with [`WithIdempotency`](#a-command-that-arrives-twice).
 
@@ -617,7 +634,7 @@ public sealed record Command(Guid FormId, decimal Amount) : ICommand<Response>, 
 
 or, for every Command with an [endpoint](#endpoints), from the header `Idempotency-Key`, when the client sends one.
 
-- The key belongs to the user and the type of the Command: another user, or another Command, may use the same one. Anonymous users share theirs, so let them use keys that nobody can guess.
+- The key belongs to the user and the type of the Command: another user, or another Command, may use the same one. Anonymous users share theirs, so let them use keys that nobody can guess. A user who signed in needs the claim `ClaimTypes.NameIdentifier`, by which the Dispatcher tells users apart; without it, a Command with a key throws.
 - The same key with other contents is a `ConflictException`.
 - The Dispatcher checks the authorization every time, before it returns a stored Response.
 - A Command that failed is not remembered: it runs again. Of two that run at the same time, one commits, and the other gets its Response.
@@ -680,8 +697,8 @@ public sealed class Handler(AppDbContext db, ICachedResponses cachedResponses) :
 - Users are told apart by `ICurrentUser.Id`. For someone who signed in but has no such claim, nothing is cached.
 - Authorization and validation run every time. Your own [pipeline steps](#the-pipeline) and the Handler run only when the Response is not cached.
 - When a claim or role of a user changes, their cached Responses stay until they expire. The Dispatcher does check whether they may still send the Request.
-- `Forget` works after the commit, so no other Request caches the old data again. An event handler calls `RemoveByTagAsync` of the `HybridCache` itself.
-- With several servers, `Forget` reaches the memory of the server it runs on and the distributed cache, but not the memory of the other servers: keep `CacheFor` short there, or set `LocalCacheExpiration` in the `DefaultEntryOptions` of `AddHybridCache`.
+- `Forget` works after the commit, and a Response that was being read at that moment is not kept, so the old data does not come back. An [event handler](#events) may call it too.
+- With several servers, `Forget` reaches the memory of the server it runs on and the distributed cache, but not the other servers: they may give the old Response until `CacheFor` is over, so keep it short.
 - A Request is recognized by its JSON: whatever its Response depends on must be in there, so no property with `[JsonIgnore]`, and no property whose type is a base class of what it holds. The Response must be readable and writable as JSON.
 - Of several equal Requests at the same time, one runs its Handler, and the others wait for its Response. A failure is not cached.
 - A new build does not use the Responses that an older one cached.
@@ -744,7 +761,7 @@ In a Web API, `AddDispatcherProblemDetails` does this for the exception middlewa
 
 ## Forms
 
-For Blazor. `DispatcherValidation` shows the validators' errors on the fields of an `EditForm` whose model is the Request. It validates a field when it changes, through `IDispatcher.ValidateAsync`, and puts the errors of a rejected submit on the fields.
+For Blazor. `DispatcherValidation` shows the validators' errors on the fields of an `EditForm` whose model is the Request. It validates a field when it changes, through `IDispatcher.ValidateAsync`, and puts the errors of a rejected submit on the fields. An error of `Address.Street` or `Lines[0].Amount` finds the field of that object; one that belongs to no field shows in a `ValidationSummary`.
 
 ```razor
 @using Net.Dispatcher.Forms
@@ -834,6 +851,16 @@ Assert.Equal(new CompleteTodo.Command(1), Assert.Single(dispatcher.SentOf<Comple
 ```
 
 `FakeEvents`, `FakeCachedResponses` and `FakeCurrentUser` are for the test of a Handler on its own. To test a Feature with its validators, its authorization and its transaction, send its Request through the real Dispatcher. More in the [readme of the package](src/Net.Dispatcher.Testing/README.md).
+
+## Upgrading from 0.10
+
+0.11 closes gaps in the authorization. Check these before you upgrade:
+
+- **Attributes with a requirement of their own**, with `IAuthorizationRequirementData`, now count. Before, `[MinimumAge(18)]` on a Request let every user through who had signed in.
+- **An authorizer or validator for an interface or a base class** now runs for every Request that has it, and so does a generic one. Before, it never ran. Remove a registration of such a generic class that you wrote yourself.
+- **A Command with an idempotency key** throws for a user who signed in without a `ClaimTypes.NameIdentifier` claim. Before, such users shared their keys, and could get each other's Response.
+- **An endpoint** now also uses the authentication schemes of a policy and of the default policy.
+- **A second call of `AddDispatcher`** throws, since it replaced the transactions of the first one without a word. Use `options.AddAssembly(assembly)`.
 
 ## Upgrading from 0.7
 

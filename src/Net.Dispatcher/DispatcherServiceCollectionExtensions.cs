@@ -12,13 +12,11 @@ namespace Net.Dispatcher;
 /// <summary>Registers the Dispatcher.</summary>
 public static class DispatcherServiceCollectionExtensions
 {
-    private static readonly HashSet<Type> registeredContracts =
+    private static readonly HashSet<Type> handlerContracts =
     [
         typeof(IRequestHandler<,>),
         typeof(ICommandHandler<,>),
         typeof(ICommandHandler<>),
-        typeof(IRequestValidator<>),
-        typeof(IRequestAuthorizer<>),
     ];
 
     /// <summary>
@@ -37,7 +35,10 @@ public static class DispatcherServiceCollectionExtensions
     /// <param name="assembly">The assembly that holds the Features.</param>
     /// <param name="configure">Adds your own Pipeline steps, chooses your own authorization provider, or switches to the scope of the HTTP request for a Web API.</param>
     /// <returns>A builder to choose the transaction provider and the validators.</returns>
-    /// <exception cref="InvalidOperationException">A Request breaks the rules above; the message lists every problem.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A Request breaks the rules above; the message lists every problem. Or AddDispatcher was called already: add the Features
+    /// of another assembly with <see cref="DispatcherOptions.AddAssembly"/>.
+    /// </exception>
     public static DispatcherBuilder AddDispatcher(this IServiceCollection services, Assembly assembly, Action<DispatcherOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(assembly);
@@ -49,29 +50,37 @@ public static class DispatcherServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(types);
 
+        // A second call would put its own transactions, authorization and steps over those of the first.
+        if (services.Any(service => service.ServiceType == typeof(DispatcherMode))) throw new InvalidOperationException("AddDispatcher was called already. Call it once, and add the Features of another assembly with options.AddAssembly(assembly).");
+
         var options = new DispatcherOptions();
         configure?.Invoke(options);
 
-        var candidates = types
-            .Where(type => type is { IsAbstract: false, IsInterface: false, IsGenericTypeDefinition: false })
+        var concrete = types.Concat(options.Assemblies.SelectMany(assembly => assembly.GetTypes())).Distinct()
+            .Where(type => type is { IsAbstract: false, IsInterface: false })
             .Where(type => !type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
             .ToList();
+        var candidates = concrete.Where(type => !type.IsGenericTypeDefinition).ToList();
 
-        var problems = RequestCatalog.FindProblems(candidates, attributesAuthorize: options.AuthorizationProvider is null);
+        var checks = RequestChecks.Of(concrete);
+        var problems = RequestCatalog.FindProblems(candidates, attributesAuthorize: options.AuthorizationProvider is null).Concat(checks.Problems).ToList();
         if (problems is not []) throw new InvalidOperationException($"The Dispatcher cannot start:{Environment.NewLine}{string.Join(Environment.NewLine, problems.Select(problem => $"- {problem}"))}");
 
         foreach (var type in candidates)
         {
-            foreach (var contract in type.GetInterfaces().Where(IsRegisteredContract))
+            foreach (var contract in type.GetInterfaces().Where(IsHandlerContract))
             {
                 services.AddScoped(contract, type);
             }
 
-            if (type is { IsClass: true } && type.Name.EndsWith("Query", StringComparison.Ordinal))
+            // A Request may have that name too, and is no service.
+            if (type is { IsClass: true } && type.Name.EndsWith("Query", StringComparison.Ordinal) && !RequestShape.IsRequest(type))
             {
                 services.AddScoped(type);
             }
         }
+
+        services.TryAddEnumerable(checks.Services);
 
         if (options.UsesRequestScope)
         {
@@ -114,6 +123,7 @@ public static class DispatcherServiceCollectionExtensions
         services.AddScoped<IIdempotencyStore, NoIdempotencyStore>();
 
         // Caching: inert until a Request implements ICachedRequest.
+        services.AddSingleton<ForgottenTags>();
         services.AddScoped<CachedResponses>();
         services.AddScoped<ICachedResponses>(provider => provider.GetRequiredService<CachedResponses>());
         if (candidates.Exists(typeof(ICachedRequest).IsAssignableFrom))
@@ -159,6 +169,6 @@ public static class DispatcherServiceCollectionExtensions
         return services;
     }
 
-    private static bool IsRegisteredContract(Type contract) =>
-        contract.IsGenericType && registeredContracts.Contains(contract.GetGenericTypeDefinition());
+    private static bool IsHandlerContract(Type contract) =>
+        contract.IsGenericType && handlerContracts.Contains(contract.GetGenericTypeDefinition());
 }

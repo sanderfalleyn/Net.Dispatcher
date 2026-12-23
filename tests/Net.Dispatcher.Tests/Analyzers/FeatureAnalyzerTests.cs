@@ -27,6 +27,8 @@ public sealed class FeatureAnalyzerTests
     [InlineData("public abstract record Request : IRequest<int>;")]
     [InlineData("public sealed record Request<T> : IRequest<T>;")]
     [InlineData("public sealed record Response(int Id);")]
+    [InlineData("[OnlyOnMonday] public sealed record Request : IRequest<int>;" + ReadHandler + "public sealed class OnlyOnMondayAttribute : System.Attribute, IAuthorizationRequirementData { public System.Collections.Generic.IEnumerable<IAuthorizationRequirement> GetRequirements() => []; }")]
+    [InlineData("[Authorize] public sealed record Request : IRequest<(int Id, string Name)>; public sealed class Handler : IRequestHandler<Request, (int, string)> { public Task<(int, string)> HandleAsync(Request request, CancellationToken cancellationToken) => Task.FromResult((1, \"a\")); }")]
     public async Task A_complete_feature_is_fine(string members) => (await DiagnosticsAsync(members)).Should().BeEmpty();
 
     [Theory]
@@ -94,6 +96,21 @@ public sealed class FeatureAnalyzerTests
 
         diagnostic.Id.Should().Be("DISP004");
         diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().StartWith("Feature.Handler runs while");
+    }
+
+    [Fact]
+    public async Task DISP004_a_FluentValidation_validator_that_sends_requests()
+    {
+        var diagnostics = await DiagnosticsAsync("[Authorize] public sealed record Request : IRequest<int>;" + ReadHandler + """
+            public sealed class Validator(IDispatcher dispatcher) : FluentValidation.AbstractValidator<Request>
+            {
+                public IDispatcher Dispatcher => dispatcher;
+            }
+            """);
+
+        var diagnostic = diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("DISP004");
+        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().StartWith("Feature.Validator runs while");
     }
 
     [Fact]

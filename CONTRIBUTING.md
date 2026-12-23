@@ -39,12 +39,16 @@ src/Net.Dispatcher.Analyzers/              the rules DISP001 and on, for the edi
   PublicAPI.Shipped.txt                    each package's public API of the released versions
   PublicAPI.Unshipped.txt                  public API changed since the last release
 tests/Net.Dispatcher.Tests/                tests of every package, and of the analyzers
-build/Net.Dispatcher.CodingRules/            CG0001 and CG0002, the rules .editorconfig cannot express
+build/Net.Dispatcher.CodingRules/          CG0001 and CG0002, the rules .editorconfig cannot express
 .github/workflows/ci.yml                   build, test against a RabbitMQ service container, pack; a v* tag publishes every package to nuget.org
 .github/scripts/annotate-failed-tests.sh   shows every failed test of a run as an annotation, which needs no sign-in
 ```
 
 `Net.Dispatcher` stays free of package dependencies: a database, validation or messaging library goes into a package of its own, which plugs into the `DispatcherBuilder` that `AddDispatcher` returns. Every package has the same version.
+
+### Why there is no source generator
+
+`AddDispatcher` finds the Features with reflection. Measured for 0.11, in a cold process on a CI machine, code that a generator would write starts an app 7 ms sooner with 50 Features, 16 ms with 300 and 49 ms with 1000. For that, it could not see private Handlers or the types in Razor files, and would not load where Windows blocks unsigned analyzer DLLs. Native AOT is no reason either while most apps of the Dispatcher cannot use it: Blazor Server does not support it.
 
 ## Coding rules
 

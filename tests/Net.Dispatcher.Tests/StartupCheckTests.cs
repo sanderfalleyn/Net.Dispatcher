@@ -68,7 +68,46 @@ public sealed class StartupCheckTests
         services.Should().Contain(service => service.ServiceType == typeof(OpenProbesQuery) && service.Lifetime == ServiceLifetime.Scoped);
     }
 
+    [Fact]
+    public async Task A_request_named_Query_is_no_service()
+    {
+        // The app validates its services when it is built, and nothing could give this one its id.
+        await using var app = TestApp.Create([typeof(GetProbeQuery), typeof(GetProbeHandler)], (_, _) => { });
+
+        var response = await app.Dispatcher.SendAsync(new GetProbeQuery(7), TestContext.Current.CancellationToken);
+
+        response.Should().Be(7);
+    }
+
+    [Fact]
+    public void AddDispatcher_is_called_once()
+    {
+        var services = new ServiceCollection();
+        services.AddDispatcher([]);
+
+        var again = () => services.AddDispatcher([]);
+
+        again.Should().Throw<InvalidOperationException>().WithMessage("AddDispatcher was called already*options.AddAssembly(assembly)*");
+    }
+
+    [Fact]
+    public void AddAssembly_adds_the_features_of_another_assembly()
+    {
+        // The Features of this one are found, since the broken ones among them are.
+        var register = () => new ServiceCollection().AddDispatcher(typeof(IDispatcher).Assembly, options => options.AddAssembly(typeof(BrokenFeatures).Assembly));
+
+        register.Should().Throw<InvalidOperationException>().WithMessage("*NoHandler.Request has no Handler*");
+    }
+
     public sealed class OpenProbesQuery;
+
+    [AllowAnonymous]
+    public sealed record GetProbeQuery(int Id) : IRequest<int>;
+
+    public sealed class GetProbeHandler : IRequestHandler<GetProbeQuery, int>
+    {
+        public Task<int> HandleAsync(GetProbeQuery request, CancellationToken cancellationToken) => Task.FromResult(request.Id);
+    }
 }
 
 /// <summary>Requests that break the startup checks on purpose. Never registered in a TestApp.</summary>

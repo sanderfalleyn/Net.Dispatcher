@@ -64,7 +64,9 @@ internal sealed class FluentValidationExceptionStep<TRequest, TResponse> : IPipe
         }
         catch (ValidationException exception)
         {
-            throw new InvalidRequestException(FluentValidationErrors.Of(exception.Errors));
+            // new ValidationException("Not today.") has a message and no failures.
+            var errors = FluentValidationErrors.Of(exception.Errors);
+            throw new InvalidRequestException(errors is [] ? [new ValidationError("", exception.Message)] : errors);
         }
     }
 }

@@ -22,7 +22,7 @@ public interface IAuthorizationProvider
 /// Requests that are invalid. AddDispatcher registers every class in the assembly that implements this interface; every
 /// one of a Request must allow it. Inject <see cref="ICurrentUser"/> for the user.
 /// </summary>
-/// <typeparam name="TRequest">The Request it checks.</typeparam>
+/// <typeparam name="TRequest">The Request it checks, or an interface or base class: it then checks every Request that has it.</typeparam>
 public interface IRequestAuthorizer<in TRequest>
 {
     /// <summary>Whether the current user may send <paramref name="request"/>.</summary>

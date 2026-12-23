@@ -2,9 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Net.Dispatcher.Tests.TestInfrastructure;
 using static Net.Dispatcher.Tests.EndpointTestFeatures;
@@ -116,6 +119,33 @@ public sealed class EndpointTests
     }
 
     [Fact]
+    public async Task A_missing_body_answers_415_and_one_that_is_too_large_413()
+    {
+        await using var app = await StartAsync();
+
+        var missing = await app.Client.PostAsync("/items", content: null, CancellationToken);
+        var large = await app.Client.PostAsync("/small-items", Json("""{"title":"A title that is far too long","quantity":2}"""), CancellationToken);
+
+        missing.StatusCode.Should().Be(HttpStatusCode.UnsupportedMediaType);
+        large.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+    }
+
+    [Fact]
+    public async Task An_endpoint_uses_the_schemes_of_the_policies_too()
+    {
+        await using var app = WebApp.Build(typeof(EndpointTestFeatures), dispatcher =>
+        {
+            Choose(dispatcher);
+            dispatcher.Services.AddAuthorization(options => options.DefaultPolicy = new AuthorizationPolicyBuilder("Bearer", "Cookies").RequireAuthenticatedUser().Build());
+        });
+
+        app.MapGet<GetOwnItem.Request>("/owners/{owner}/item");
+
+        var endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).Should().ContainSingle().Subject;
+        endpoint.Metadata.GetRequiredMetadata<AuthorizationPolicy>().AuthenticationSchemes.Should().BeEquivalentTo("Bearer", "Cookies");
+    }
+
+    [Fact]
     public async Task An_anonymous_user_is_challenged_and_the_dispatcher_decides_about_the_others()
     {
         await using var app = await StartAsync();
@@ -194,6 +224,7 @@ public sealed class EndpointTests
     private static Task<WebApp> StartAsync() => WebApp.StartAsync(typeof(EndpointTestFeatures), Choose, app =>
     {
         app.MapPost<AddItem.Command>("/items");
+        app.MapPost<AddItem.Command>("/small-items").WithMetadata(new RequestSizeLimitAttribute(20));
         app.MapPost<MoveItem.Command>("/shelves/{color}/{position}/{at}");
         app.MapGet<GetOwnItem.Request>("/owners/{owner}/item");
 

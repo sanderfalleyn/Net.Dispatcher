@@ -13,9 +13,11 @@ internal sealed class DispatcherTypes
     private readonly INamedTypeSymbol? commandWithoutResponseHandler;
     private readonly INamedTypeSymbol? eventHandler;
     private readonly INamedTypeSymbol? validator;
+    private readonly INamedTypeSymbol? fluentValidator;
     private readonly INamedTypeSymbol? authorizer;
     private readonly INamedTypeSymbol? authorizeData;
     private readonly INamedTypeSymbol? allowAnonymous;
+    private readonly INamedTypeSymbol? requirementData;
 
     private DispatcherTypes(Compilation compilation, INamedTypeSymbol request)
     {
@@ -27,9 +29,11 @@ internal sealed class DispatcherTypes
         commandWithoutResponseHandler = compilation.GetTypeByMetadataName("Net.Dispatcher.ICommandHandler`1");
         eventHandler = compilation.GetTypeByMetadataName("Net.Dispatcher.IEventHandler`1");
         validator = compilation.GetTypeByMetadataName("Net.Dispatcher.IRequestValidator`1");
+        fluentValidator = compilation.GetTypeByMetadataName("FluentValidation.IValidator`1");
         authorizer = compilation.GetTypeByMetadataName("Net.Dispatcher.IRequestAuthorizer`1");
         authorizeData = compilation.GetTypeByMetadataName("Microsoft.AspNetCore.Authorization.IAuthorizeData");
         allowAnonymous = compilation.GetTypeByMetadataName("Microsoft.AspNetCore.Authorization.IAllowAnonymous");
+        requirementData = compilation.GetTypeByMetadataName("Microsoft.AspNetCore.Authorization.IAuthorizationRequirementData");
         Event = compilation.GetTypeByMetadataName("Net.Dispatcher.IEvent");
         Dispatcher = compilation.GetTypeByMetadataName("Net.Dispatcher.IDispatcher");
         AuthorizationProvider = compilation.GetTypeByMetadataName("Net.Dispatcher.IAuthorizationProvider");
@@ -77,18 +81,25 @@ internal sealed class DispatcherTypes
 
     /// <summary>Whether the Dispatcher runs a class with this interface while it handles something.</summary>
     public bool RunsInsideTheDispatcher(INamedTypeSymbol contract) =>
-        IsHandlerContract(contract) || IsEventHandlerContract(contract) || Is(contract, validator) || Is(contract, authorizer);
+        IsHandlerContract(contract) || IsEventHandlerContract(contract) || Is(contract, validator) || Is(contract, authorizer)
+        || (Is(contract, fluentValidator) && contract.TypeArguments[0] is INamedTypeSymbol validated && HandlerContractOf(validated) is not null);
 
     public bool StatesAuthorization(INamedTypeSymbol type)
     {
         for (var current = type; current is not null; current = current.BaseType)
         {
             var contracts = current.GetAttributes().SelectMany(attribute => attribute.AttributeClass?.AllInterfaces.AsEnumerable() ?? []);
-            if (contracts.Any(contract => Is(contract, authorizeData) || Is(contract, allowAnonymous))) return true;
+            if (contracts.Any(contract => Is(contract, authorizeData) || Is(contract, allowAnonymous) || Is(contract, requirementData))) return true;
         }
 
         return false;
     }
+
+    /// <summary>
+    /// Whether a Handler of the Request that <paramref name="expected"/> names has the interface it needs. The Response is
+    /// not compared, since C# does that: here, (int Id, string Name) and (int, string) would look like two types.
+    /// </summary>
+    public static bool Fits(INamedTypeSymbol contract, INamedTypeSymbol expected) => Is(contract, expected.OriginalDefinition);
 
     private static bool Is(INamedTypeSymbol contract, INamedTypeSymbol? definition) =>
         definition is not null && SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, definition);

@@ -19,6 +19,7 @@ public sealed class FakeDispatcher : IDispatcher
 {
     private readonly ConcurrentDictionary<Type, Func<object, Task<object?>>> answers = new();
     private readonly ConcurrentDictionary<Type, IReadOnlyList<ValidationError>> errors = new();
+    private readonly ConcurrentDictionary<Type, ForbiddenException> forbidden = new();
     private readonly ConcurrentQueue<object> sent = new();
 
     /// <summary>Every Request that was sent, in order, the rejected ones included.</summary>
@@ -55,13 +56,15 @@ public sealed class FakeDispatcher : IDispatcher
         ArgumentNullException.ThrowIfNull(answer);
 
         errors.TryRemove(typeof(TRequest), out _);
+        forbidden.TryRemove(typeof(TRequest), out _);
         answers[typeof(TRequest)] = async request => await answer((TRequest)request);
         return this;
     }
 
     /// <summary>
     /// Rejects every <typeparamref name="TRequest"/> from now on with <paramref name="exception"/>, such as a
-    /// <see cref="ForbiddenException"/>, a <see cref="NotFoundException"/> or a <see cref="ConflictException"/>.
+    /// <see cref="ForbiddenException"/>, a <see cref="NotFoundException"/> or a <see cref="ConflictException"/>. As with the
+    /// real Dispatcher, <see cref="ValidateAsync"/> throws a <see cref="ForbiddenException"/> too.
     /// </summary>
     /// <typeparam name="TRequest">The type of the Request.</typeparam>
     /// <param name="exception">What <see cref="IDispatcher.SendAsync(ICommand, CancellationToken)"/> throws.</param>
@@ -72,6 +75,15 @@ public sealed class FakeDispatcher : IDispatcher
         ArgumentNullException.ThrowIfNull(exception);
 
         errors.TryRemove(typeof(TRequest), out _);
+        if (exception is ForbiddenException refusal)
+        {
+            forbidden[typeof(TRequest)] = refusal;
+        }
+        else
+        {
+            forbidden.TryRemove(typeof(TRequest), out _);
+        }
+
         answers[typeof(TRequest)] = _ => Task.FromException<object?>(exception);
         return this;
     }
@@ -114,7 +126,8 @@ public sealed class FakeDispatcher : IDispatcher
     public Task<IReadOnlyList<ValidationError>> ValidateAsync(object request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return Task.FromResult(errors.TryGetValue(request.GetType(), out var found) ? found : []);
+        if (errors.TryGetValue(request.GetType(), out var found) && found is not []) return Task.FromResult(found);
+        return forbidden.TryGetValue(request.GetType(), out var refusal) ? Task.FromException<IReadOnlyList<ValidationError>>(refusal) : Task.FromResult<IReadOnlyList<ValidationError>>([]);
     }
 }
 

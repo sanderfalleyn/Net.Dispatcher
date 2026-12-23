@@ -139,14 +139,14 @@ public static class PipelineTestFeatures
     public static class ThrowsValidationException
     {
         [AllowAnonymous]
-        public sealed record Request : IRequest<Response>;
+        public sealed record Request(string? Message = null) : IRequest<Response>;
 
         public sealed record Response;
 
         public sealed class Handler : IRequestHandler<Request, Response>
         {
             public Task<Response> HandleAsync(Request request, CancellationToken cancellationToken) =>
-                throw new ValidationException([new ValidationFailure("Text", "Checked in the Handler.")]);
+                throw (request.Message is { } message ? new ValidationException(message) : new ValidationException([new ValidationFailure("Text", "Checked in the Handler.")]));
         }
     }
 

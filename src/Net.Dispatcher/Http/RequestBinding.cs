@@ -54,6 +54,8 @@ internal sealed record RequestBinding(IReadOnlyList<RouteProperty> FromRoute, bo
     {
         var binding = context.GetEndpoint()?.Metadata.GetMetadata<RequestBinding>() ?? new RequestBinding([], HasBody: true);
         var options = JsonOptionsOf(context.RequestServices);
+        if (binding.HasBody && !context.Request.HasJsonContentType()) return (default, Problem("The body must be JSON, with the content type application/json.", StatusCodes.Status415UnsupportedMediaType));
+
         try
         {
             var request = binding.FromRoute is [] && binding.HasBody
@@ -65,6 +67,11 @@ internal sealed record RequestBinding(IReadOnlyList<RouteProperty> FromRoute, bo
         {
             // Its message names .NET types: only the place goes into the response.
             return (default, Problem(exception.Path is { Length: > 1 } path ? $"The value of {path} is missing or not valid." : "The body is not the JSON object that was expected."));
+        }
+        catch (BadHttpRequestException exception)
+        {
+            // Such as a body that is too large: the server says which status fits.
+            return (default, Problem(exception.Message, exception.StatusCode));
         }
     }
 
@@ -116,7 +123,7 @@ internal sealed record RequestBinding(IReadOnlyList<RouteProperty> FromRoute, bo
         }
     }
 
-    private static IResult Problem(string detail) => TypedResults.Problem(detail, statusCode: StatusCodes.Status400BadRequest);
+    private static IResult Problem(string detail, int status = StatusCodes.Status400BadRequest) => TypedResults.Problem(detail, statusCode: status);
 
     private static JsonSerializerOptions JsonOptionsOf(IServiceProvider services) => services.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
 }

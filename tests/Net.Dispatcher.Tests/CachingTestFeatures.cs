@@ -87,6 +87,36 @@ public static class CachingTestFeatures
     }
 }
 
+/// <summary>An event whose handler forgets a tag.</summary>
+public static class CachingEventTestFeatures
+{
+    public sealed record Changed(string Tag) : IEvent;
+
+    public static class Announce
+    {
+        [AllowAnonymous]
+        public sealed record Command(string Tag) : ICommand;
+
+        public sealed class Handler(IEvents events) : ICommandHandler<Command>
+        {
+            public Task HandleAsync(Command command, CancellationToken cancellationToken)
+            {
+                events.Raise(new Changed(command.Tag));
+                return Task.CompletedTask;
+            }
+        }
+    }
+
+    public sealed class ChangedHandler(ICachedResponses responses) : IEventHandler<Changed>
+    {
+        public Task HandleAsync(Changed @event, CancellationToken cancellationToken)
+        {
+            responses.Forget(@event.Tag);
+            return Task.CompletedTask;
+        }
+    }
+}
+
 /// <summary>A Command that wants its Response cached, which makes no sense.</summary>
 public static class CachedCommandTestFeatures
 {

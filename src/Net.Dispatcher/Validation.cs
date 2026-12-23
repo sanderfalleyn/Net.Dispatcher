@@ -10,7 +10,7 @@ public sealed record ValidationError(string PropertyName, string Message);
 /// <see cref="InvalidRequestException"/> with the errors of all of them. AddDispatcher registers every class in the
 /// assembly that implements this interface; Net.Dispatcher.FluentValidation runs FluentValidation Validators through it.
 /// </summary>
-/// <typeparam name="TRequest">The Request it checks.</typeparam>
+/// <typeparam name="TRequest">The Request it checks, or an interface or base class: it then checks every Request that has it.</typeparam>
 public interface IRequestValidator<in TRequest>
 {
     /// <summary>Checks <paramref name="request"/>.</summary>

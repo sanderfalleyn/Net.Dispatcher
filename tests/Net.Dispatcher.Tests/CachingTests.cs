@@ -161,6 +161,56 @@ public sealed class CachingTests
     }
 
     [Fact]
+    public async Task A_response_that_was_read_before_the_change_does_not_stay_after_it()
+    {
+        await using var app = CreateApp();
+        var release = new TaskCompletionSource();
+        runs.Wait = (run, _) => run is 1 ? release.Task : Task.CompletedTask;
+        var before = app.Dispatcher.SendAsync(new GetPersonal.Request("a"), CancellationToken);
+        await Eventually.HoldsAsync(() => runs.Count is 1, "the first Handler runs");
+
+        await app.Dispatcher.SendAsync(new Change.Command("all"), CancellationToken);
+        var during = app.Dispatcher.SendAsync(new GetPersonal.Request("a"), CancellationToken);
+        release.SetResult();
+
+        (await before).Run.Should().Be(1);
+        (await during).Run.Should().Be(2);
+        (await app.Dispatcher.SendAsync(new GetPersonal.Request("a"), CancellationToken)).Run.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_old_response_is_not_stored_when_nobody_else_waits_for_it()
+    {
+        await using var app = CreateApp();
+        var release = new TaskCompletionSource();
+        runs.Wait = (run, _) => run is 1 ? release.Task : Task.CompletedTask;
+        var before = app.Dispatcher.SendAsync(new GetPersonal.Request("a"), CancellationToken);
+        await Eventually.HoldsAsync(() => runs.Count is 1, "the first Handler runs");
+
+        await app.Dispatcher.SendAsync(new Change.Command("all"), CancellationToken);
+        release.SetResult();
+        await before;
+
+        (await app.Dispatcher.SendAsync(new GetPersonal.Request("a"), CancellationToken)).Run.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_event_handler_forgets_too()
+    {
+        await using var app = TestApp.Create(FeatureTypes.NestedIn(typeof(CachingTestFeatures)).Concat(FeatureTypes.NestedIn(typeof(CachingEventTestFeatures))), (dispatcher, _) =>
+        {
+            dispatcher.WithEntityFrameworkCore<TestDbContext>().WithEvents();
+            dispatcher.Services.AddSingleton(runs).AddHybridCache();
+        });
+        await app.Dispatcher.SendAsync(new GetPersonal.Request("a"), CancellationToken);
+
+        await app.Dispatcher.SendAsync(new CachingEventTestFeatures.Announce.Command("all"), CancellationToken);
+        await app.DeliverEventsAsync();
+
+        (await app.Dispatcher.SendAsync(new GetPersonal.Request("a"), CancellationToken)).Run.Should().Be(2);
+    }
+
+    [Fact]
     public async Task A_command_leaves_the_other_responses_alone()
     {
         await using var app = CreateApp();

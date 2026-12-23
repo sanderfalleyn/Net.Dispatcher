@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Net.Dispatcher.Tests.TestInfrastructure;
 using static Net.Dispatcher.Tests.AuthorizationTestFeatures;
 using static Net.Dispatcher.Tests.OwnProviderFeatures;
+using static Net.Dispatcher.Tests.SharedAuthorizationTestFeatures;
 
 namespace Net.Dispatcher.Tests;
 
@@ -117,6 +118,61 @@ public sealed class AuthorizationTests
         again.Should().Throw<InvalidOperationException>().WithMessage("*already authorizes with OwnerAuthorization*");
     }
 
+    [Theory]
+    [InlineData("17", false)]
+    [InlineData("18", true)]
+    public async Task An_attribute_with_a_requirement_of_its_own_counts(string age, bool isAllowed)
+    {
+        await using var app = CreateSharedApp(new Claim("age", age));
+
+        var send = () => app.Dispatcher.SendAsync(new BuyWine.Command(), CancellationToken);
+
+        await ExpectAsync(send, isAllowed);
+    }
+
+    [Fact]
+    public async Task A_requirement_needs_no_authorize_attribute_next_to_it()
+    {
+        await using var app = CreateSharedApp();
+
+        var monday = () => app.Dispatcher.SendAsync(new MondayOffer.Command(), CancellationToken);
+        var sunday = () => app.Dispatcher.SendAsync(new SundayOffer.Command(), CancellationToken);
+
+        await ExpectAsync(monday, isAllowed: true);
+        await ExpectAsync(sunday, isAllowed: false);
+    }
+
+    [Theory]
+    [InlineData("ours", false, true)]
+    [InlineData("theirs", false, false)]
+    [InlineData("ours", true, false)]
+    public async Task An_authorizer_for_an_interface_and_a_generic_one_check_every_request_that_has_it(string tenant, bool locked, bool isAllowed)
+    {
+        await using var app = CreateSharedApp(new Claim("tenant", "ours"));
+
+        var send = () => app.Dispatcher.SendAsync(new EditInvoice.Command(tenant, locked), CancellationToken);
+
+        await ExpectAsync(send, isAllowed);
+    }
+
+    [Fact]
+    public void An_authorizer_that_could_never_run_is_a_problem()
+    {
+        var checks = RequestChecks.Of([typeof(StructRequest), typeof(EveryLockable), typeof(Pairs<,>)]);
+
+        checks.Problems.Should().HaveCount(2);
+        checks.Problems.Should().ContainSingle(problem => problem.Contains("cannot check AuthorizationTests.StructRequest, because that is a struct", StringComparison.Ordinal));
+        checks.Problems.Should().ContainSingle(problem => problem.Contains("class Check<TRequest> : IRequestAuthorizer<TRequest>", StringComparison.Ordinal));
+    }
+
+    private static Task ExpectAsync(Func<Task> send, bool isAllowed) =>
+        isAllowed ? send.Should().NotThrowAsync() : send.Should().ThrowAsync<ForbiddenException>();
+
+    private static TestApp CreateSharedApp(params Claim[] claims) =>
+        TestApp.Create(FeatureTypes.NestedIn(typeof(SharedAuthorizationTestFeatures)), (dispatcher, _) => dispatcher.Services
+            .AddSingleton<IAuthorizationHandler, MinimumAgeHandler>()
+            .AddSingleton<IAuthorizationHandler, OnlyOnHandler>(), new ClaimsPrincipal(new ClaimsIdentity(claims, "Test")));
+
     private static TestApp CreateApp(ClaimsPrincipal user) =>
         TestApp.Create(AuthorizationTestFeatures.Types, (dispatcher, _) =>
         {
@@ -127,4 +183,16 @@ public sealed class AuthorizationTests
 
     private static TestApp CreateAppWithOwnProvider(ClaimsPrincipal user) =>
         TestApp.Create(OwnProviderFeatures.Types, (_, _) => { }, user, options => options.AuthorizeWith<OwnerAuthorization>());
+
+    private readonly record struct StructRequest(bool Locked) : IRequest<int>, ILockable;
+
+    private sealed class EveryLockable : IRequestAuthorizer<ILockable>
+    {
+        public Task<bool> IsAllowedAsync(ILockable request, CancellationToken cancellationToken) => Task.FromResult(!request.Locked);
+    }
+
+    private sealed class Pairs<TFirst, TSecond> : IRequestAuthorizer<(TFirst First, TSecond Second)>
+    {
+        public Task<bool> IsAllowedAsync((TFirst First, TSecond Second) request, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
 }
