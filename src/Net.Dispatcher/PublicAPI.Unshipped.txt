@@ -1,9 +1,1 @@
 #nullable enable
-Net.Dispatcher.DispatcherOptions.AuthorizeWith<TProvider>() -> Net.Dispatcher.DispatcherOptions!
-Net.Dispatcher.IAuthorizationProvider
-Net.Dispatcher.IAuthorizationProvider.IsAllowedAsync<TRequest>(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
-Net.Dispatcher.IRequestAuthorizer<TRequest>
-Net.Dispatcher.IRequestAuthorizer<TRequest>.IsAllowedAsync(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
-Net.Dispatcher.DispatcherBuilder.WithValidation<TProvider>() -> Net.Dispatcher.DispatcherBuilder!
-Net.Dispatcher.IValidationProvider
-Net.Dispatcher.IValidationProvider.ValidateAsync<TRequest>(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>!>!

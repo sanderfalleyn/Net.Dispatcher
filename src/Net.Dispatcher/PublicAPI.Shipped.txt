@@ -3,8 +3,10 @@ Net.Dispatcher.DispatcherBuilder
 Net.Dispatcher.DispatcherBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Net.Dispatcher.DispatcherBuilder.Types.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
 Net.Dispatcher.DispatcherBuilder.WithTransactions<TProvider>() -> Net.Dispatcher.DispatcherBuilder!
+Net.Dispatcher.DispatcherBuilder.WithValidation<TProvider>() -> Net.Dispatcher.DispatcherBuilder!
 Net.Dispatcher.DispatcherOptions
 Net.Dispatcher.DispatcherOptions.AddStep(System.Type! stepType) -> Net.Dispatcher.DispatcherOptions!
+Net.Dispatcher.DispatcherOptions.AuthorizeWith<TProvider>() -> Net.Dispatcher.DispatcherOptions!
 Net.Dispatcher.DispatcherOptions.DispatcherOptions() -> void
 Net.Dispatcher.DispatcherOptions.UseRequestScope() -> Net.Dispatcher.DispatcherOptions!
 Net.Dispatcher.DispatcherServiceCollectionExtensions
@@ -15,6 +17,8 @@ Net.Dispatcher.Forms.DispatcherValidation.DispatcherValidation(Net.Dispatcher.ID
 Net.Dispatcher.Forms.DispatcherValidation.Dispose() -> void
 Net.Dispatcher.Forms.DispatcherValidation.SubmitAsync(System.Func<System.Threading.Tasks.Task!>! send) -> System.Threading.Tasks.Task<bool>!
 Net.Dispatcher.Forms.DispatcherValidation.SubmitAsync<TResponse>(System.Func<System.Threading.Tasks.Task<TResponse!>!>! send) -> System.Threading.Tasks.Task<TResponse?>!
+Net.Dispatcher.IAuthorizationProvider
+Net.Dispatcher.IAuthorizationProvider.IsAllowedAsync<TRequest>(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 Net.Dispatcher.ICommand
 Net.Dispatcher.ICommand<TResponse>
 Net.Dispatcher.ICommandHandler<TCommand, TResponse>
@@ -32,6 +36,8 @@ Net.Dispatcher.IDispatcher.ValidateAsync(object! request, System.Threading.Cance
 Net.Dispatcher.IPipelineStep<TRequest, TResponse>
 Net.Dispatcher.IPipelineStep<TRequest, TResponse>.HandleAsync(TRequest request, System.Func<System.Threading.Tasks.Task<TResponse>!>! next, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
 Net.Dispatcher.IRequest<TResponse>
+Net.Dispatcher.IRequestAuthorizer<TRequest>
+Net.Dispatcher.IRequestAuthorizer<TRequest>.IsAllowedAsync(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 Net.Dispatcher.IRequestHandler<TRequest, TResponse>
 Net.Dispatcher.IRequestHandler<TRequest, TResponse>.HandleAsync(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
 Net.Dispatcher.IRequestValidator<TRequest>
@@ -39,6 +45,8 @@ Net.Dispatcher.IRequestValidator<TRequest>.ValidateAsync(TRequest request, Syste
 Net.Dispatcher.ITransactionProvider
 Net.Dispatcher.ITransactionProvider.RunCommandAsync<TResponse>(System.Func<System.Threading.Tasks.Task<TResponse>!>! command, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
 Net.Dispatcher.ITransactionProvider.RunReadAsync<TResponse>(System.Func<System.Threading.Tasks.Task<TResponse>!>! read, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
+Net.Dispatcher.IValidationProvider
+Net.Dispatcher.IValidationProvider.ValidateAsync<TRequest>(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>!>!
 Net.Dispatcher.InvalidRequestException
 Net.Dispatcher.InvalidRequestException.Errors.get -> System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>!
 Net.Dispatcher.InvalidRequestException.InvalidRequestException(System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>! errors) -> void
