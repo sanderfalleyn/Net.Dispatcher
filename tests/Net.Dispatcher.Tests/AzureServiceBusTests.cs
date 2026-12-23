@@ -13,14 +13,12 @@ using static Net.Dispatcher.Tests.RabbitMqTestFeatures;
 namespace Net.Dispatcher.Tests;
 
 /// <summary>
-/// WithAzureServiceBus: Net.Dispatcher.AzureServiceBus, against <see cref="FakeServiceBus"/>. The last tests run against the
-/// namespace, or the emulator, at SERVICEBUS_CONNECTION_STRING, and are skipped without it.
+/// WithAzureServiceBus: Net.Dispatcher.AzureServiceBus, against <see cref="FakeServiceBus"/>. AzureServiceBusEmulatorTests
+/// checks what only a real one can tell.
 /// </summary>
 public sealed class AzureServiceBusTests
 {
     private const string Topic = "tests.events";
-
-    private static readonly string? connectionString = Environment.GetEnvironmentVariable("SERVICEBUS_CONNECTION_STRING");
 
     private static readonly ClaimsPrincipal ada = new(new ClaimsIdentity(
         [new Claim(ClaimTypes.NameIdentifier, "user-1"), new Claim(ClaimTypes.Name, "Ada")],
@@ -258,22 +256,6 @@ public sealed class AzureServiceBusTests
         static Action Use(Action<AzureServiceBusOptions> configure) => () => new ServiceCollection().AddDispatcher([]).WithEvents().WithAzureServiceBus(configure);
     }
 
-    [Fact]
-    public async Task An_event_goes_through_a_real_service_bus()
-    {
-        Assert.SkipWhen(connectionString is null, "SERVICEBUS_CONNECTION_STRING is not set.");
-        await using var app = CreateRealApp($"tests.{Guid.NewGuid():N}");
-        await app.StartHostedServicesAsync();
-
-        // The outbox waits when the subscription is not there yet only if the topic is missing: raise until one arrives.
-        await Eventually.HoldsAsync(async () =>
-        {
-            await app.Dispatcher.SendAsync(new AddNote.Command("a"), CancellationToken);
-            await Task.Delay(TimeSpan.FromSeconds(1), CancellationToken);
-            return deliveries.Of(nameof(AddNote.NoteArchived)) is not [];
-        }, "NoteArchived came back through the topic", TimeSpan.FromMinutes(1));
-    }
-
     private static AzureServiceBusOptions OptionsOf(TestApp app) => app.Services.GetRequiredService<AzureServiceBusOptions>();
 
     private static ServiceBusMessage EventMessage(string eventName, string payload) =>
@@ -294,20 +276,6 @@ public sealed class AzureServiceBusTests
             dispatcher.Services.Replace(ServiceDescriptor.Singleton(new AzureServiceBusClients(bus.CreateClient, bus.CreateAdministration)));
             dispatcher.Services.AddSingleton(deliveries);
             more?.Invoke(dispatcher);
-        }, ada);
-
-    private TestApp CreateRealApp(string topic) =>
-        TestApp.Create(RabbitMqTestFeatures.Types, (dispatcher, _) =>
-        {
-            dispatcher.WithEntityFrameworkCore<TestDbContext>()
-                .WithEvents()
-                .WithAzureServiceBus(options =>
-                {
-                    options.ConnectionString = connectionString;
-                    options.AdministrationConnectionString = Environment.GetEnvironmentVariable("SERVICEBUS_ADMINISTRATION_CONNECTION_STRING");
-                    options.Topic = topic;
-                });
-            dispatcher.Services.AddSingleton(deliveries);
         }, ada);
 
     private async Task StartAsync(TestApp app, int subscriptions)

@@ -1,0 +1,26 @@
+# The emulator of Azure Service Bus, with the SQL Server it keeps its messages in: for the tests only, gone after the job.
+# ACCEPT_EULA=Y accepts two licences of Microsoft: that of the emulator, and that of SQL Server for Linux. It has no
+# default here, so whoever starts it accepts them:
+# https://github.com/Azure/azure-service-bus-emulator-installer/blob/main/EMULATOR_EULA.txt
+# https://go.microsoft.com/fwlink/?LinkId=746388
+name: service-bus-emulator
+services:
+  emulator:
+    image: mcr.microsoft.com/azure-messaging/servicebus-emulator:latest
+    environment:
+      ACCEPT_EULA: ${ACCEPT_EULA:?Read the licences above, and set ACCEPT_EULA=Y}
+      SQL_SERVER: mssql
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Choose a password}
+    volumes:
+      - ./Config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro
+    ports:
+      - 127.0.0.1:5672:5672
+      # Creates topics and subscriptions, and answers /health.
+      - 127.0.0.1:5300:5300
+    depends_on:
+      - mssql
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: ${ACCEPT_EULA:?Read the licences above, and set ACCEPT_EULA=Y}
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Choose a password}

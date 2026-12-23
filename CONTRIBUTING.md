@@ -16,7 +16,7 @@ docker run -d -p 5672:5672 -e RABBITMQ_DEFAULT_USER=dispatcher -e RABBITMQ_DEFAU
 RABBITMQ_URI=amqp://dispatcher:dispatcher@localhost:5672/ dotnet test
 ```
 
-The Azure Service Bus tests run against a fake in memory. One test runs against a real namespace, or the emulator, at `SERVICEBUS_CONNECTION_STRING`; for the emulator, also set `SERVICEBUS_ADMINISTRATION_CONNECTION_STRING`, with port 5300. CI does not run it: the emulator asks to accept its licence and that of SQL Server.
+The Azure Service Bus tests run against a fake in memory. `AzureServiceBusEmulatorTests` runs against a real namespace, or the emulator, at `SERVICEBUS_CONNECTION_STRING`, and is skipped without it; for the emulator, also set `SERVICEBUS_ADMINISTRATION_CONNECTION_STRING`, with port 5300. CI runs them against the emulator, in a job of its own. To start it yourself, use `.github/service-bus-emulator/docker-compose.yml`: it asks you to accept the licences of the emulator and of SQL Server.
 
 ## Layout
 

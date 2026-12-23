@@ -71,9 +71,52 @@ jobs:
           name: packages
           path: artifacts/
 
+  # The tests of Azure Service Bus against the emulator of Microsoft; the build job runs them against a fake only.
+  # A job of its own: it starts slowly, and has the port of RabbitMQ.
+  azure-service-bus:
+    runs-on: ubuntu-latest
+    env:
+      # SAS_KEY_VALUE is literally what the emulator expects.
+      SERVICEBUS_CONNECTION_STRING: Endpoint=sb://localhost;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;
+      SERVICEBUS_ADMINISTRATION_CONNECTION_STRING: Endpoint=sb://localhost:5300;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # In the background, while the tests are built.
+      - name: Start the emulator
+        env:
+          # The owner of this repository accepted the licences of the emulator and of SQL Server for these tests.
+          ACCEPT_EULA: 'Y'
+        run: |
+          export MSSQL_SA_PASSWORD="Aa1-$(openssl rand -hex 16)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          { echo "MSSQL_SA_PASSWORD=$MSSQL_SA_PASSWORD"; echo "ACCEPT_EULA=$ACCEPT_EULA"; } >> "$GITHUB_ENV"
+          nohup docker compose --file .github/service-bus-emulator/docker-compose.yml up --detach > emulator-output.txt 2>&1 &
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Build
+        run: dotnet build tests/Net.Dispatcher.Tests --configuration Release
+
+      - name: Wait for the emulator
+        run: bash .github/service-bus-emulator/wait.sh "$PWD/emulator-output.txt"
+
+      # Fails when the tests were skipped.
+      - name: Test
+        run: |
+          set -o pipefail
+          dotnet test --project tests/Net.Dispatcher.Tests --configuration Release --no-build --filter-class Net.Dispatcher.Tests.AzureServiceBusEmulatorTests --minimum-expected-tests 9 2>&1 | tee test-output.txt
+
+      - name: Annotate failed tests
+        if: failure()
+        run: bash .github/scripts/annotate-failed-tests.sh test-output.txt
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, azure-service-bus]
     runs-on: ubuntu-latest
     permissions:
       # Trusted Publishing: nuget.org trades GitHub's short-lived token for a temporary API key.
