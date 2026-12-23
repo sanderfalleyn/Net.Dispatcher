@@ -12,11 +12,11 @@ The app refuses to start when a Request has no Handler, more than one, or no aut
 
 ## Packages
 
-`Net.Dispatcher` itself has no package dependencies. You choose a database library and a validation library by adding their packages:
+`Net.Dispatcher` itself has no package dependencies: not on FluentValidation, nor on any database library. The other packages are optional; add only those of the libraries you use:
 
 | Package | Adds | Depends on |
 |---|---|---|
-| `Net.Dispatcher` | The Dispatcher, the pipeline, authorization, Blazor forms and ProblemDetails | Nothing but ASP.NET Core |
+| `Net.Dispatcher` | The Dispatcher, the pipeline, authorization, validation, Blazor forms and ProblemDetails | No packages: only ASP.NET Core, which comes with .NET |
 | `Net.Dispatcher.EntityFrameworkCore` | `WithEntityFrameworkCore<TDbContext>()` | EF Core 10 or later |
 | `Net.Dispatcher.Dapper` | `WithDapper(...)` and `DbSession`, for Dapper or plain ADO.NET | Nothing: not even Dapper |
 | `Net.Dispatcher.NHibernate` | `WithNHibernate()` | NHibernate 5.5.2 or later |
@@ -25,6 +25,19 @@ The app refuses to start when a Request has no Handler, more than one, or no aut
 Every package brings `Net.Dispatcher` with it. They all need .NET 10.
 
 ## Install
+
+`Net.Dispatcher` on its own is enough to start:
+
+```shell
+dotnet add package Net.Dispatcher
+```
+
+```csharp
+builder.Services.AddAuthorization();
+builder.Services.AddDispatcher(typeof(Program).Assembly);
+```
+
+Every Request is then authorized, and checked by the [validators of your own](#validation), but no Command gets a transaction. For transactions, and for FluentValidation Validators, add the package of the library you use from the [table above](#packages), and call its method on the builder that `AddDispatcher` returns. An app with EF Core and FluentValidation, for example:
 
 ```shell
 dotnet add package Net.Dispatcher.EntityFrameworkCore
@@ -39,9 +52,11 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
     .WithFluentValidation();
 ```
 
+An app without FluentValidation leaves out `Net.Dispatcher.FluentValidation` and `.WithFluentValidation()`, and then has no FluentValidation installed. The same goes for the database packages.
+
 `AddDispatcher` registers every Handler and every `IRequestValidator<TRequest>` in the assembly, and every class whose name ends in `Query`. It returns a builder on which you choose the [transactions](#transactions) and the [validation](#validation).
 
-For a Web API:
+For a Web API, with the same packages:
 
 ```csharp
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString));
