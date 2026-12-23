@@ -1,6 +1,9 @@
 namespace Net.Dispatcher;
 
-/// <summary>The current user may not send this Request. Thrown by the authorization step.</summary>
+/// <summary>
+/// The current user may not send this Request: the authorization provider or an <see cref="IRequestAuthorizer{TRequest}"/>
+/// refused it. Thrown by the authorization step.
+/// </summary>
 /// <param name="requestType">The type of the Request the user may not send.</param>
 public sealed class ForbiddenException(Type requestType)
     : Exception($"The current user may not send {RequestNames.Of(requestType)}.");

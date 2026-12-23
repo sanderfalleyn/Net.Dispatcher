@@ -16,12 +16,15 @@ public static class DispatcherServiceCollectionExtensions
         typeof(ICommandHandler<,>),
         typeof(ICommandHandler<>),
         typeof(IRequestValidator<>),
+        typeof(IRequestAuthorizer<>),
     ];
 
     /// <summary>
-    /// Registers the Dispatcher and every Handler, <see cref="IRequestValidator{TRequest}"/> and Query in <paramref name="assembly"/>.
+    /// Registers the Dispatcher and every Handler, <see cref="IRequestValidator{TRequest}"/>, <see cref="IRequestAuthorizer{TRequest}"/>
+    /// and Query in <paramref name="assembly"/>.
     /// A Query is a class whose name ends in "Query"; it is registered as itself.
-    /// Throws when a Request has no Handler, more than one, or neither [Authorize] nor [AllowAnonymous], so the app refuses to start.
+    /// Throws when a Request has no Handler, or more than one, so the app refuses to start; and when it has neither [Authorize]
+    /// nor [AllowAnonymous], unless <see cref="DispatcherOptions.AuthorizeWith{TProvider}"/> chose a provider of your own.
     /// </summary>
     /// <remarks>
     /// Without a transaction provider, no Request gets a transaction: choose one on the builder this returns, such as
@@ -30,7 +33,7 @@ public static class DispatcherServiceCollectionExtensions
     /// </remarks>
     /// <param name="services">The app's services.</param>
     /// <param name="assembly">The assembly that holds the Features.</param>
-    /// <param name="configure">Adds your own Pipeline steps, or switches to the scope of the HTTP request for a Web API.</param>
+    /// <param name="configure">Adds your own Pipeline steps, chooses your own authorization provider, or switches to the scope of the HTTP request for a Web API.</param>
     /// <returns>A builder to choose the transaction provider and the validators.</returns>
     /// <exception cref="InvalidOperationException">A Request breaks the rules above; the message lists every problem.</exception>
     public static DispatcherBuilder AddDispatcher(this IServiceCollection services, Assembly assembly, Action<DispatcherOptions>? configure = null)
@@ -52,7 +55,7 @@ public static class DispatcherServiceCollectionExtensions
             .Where(type => !type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
             .ToList();
 
-        var problems = RequestCatalog.FindProblems(candidates);
+        var problems = RequestCatalog.FindProblems(candidates, attributesAuthorize: options.AuthorizationProvider is null);
         if (problems is not []) throw new InvalidOperationException($"The Dispatcher cannot start:{Environment.NewLine}{string.Join(Environment.NewLine, problems.Select(problem => $"- {problem}"))}");
 
         foreach (var type in candidates)
@@ -80,7 +83,7 @@ public static class DispatcherServiceCollectionExtensions
 
         services.AddScoped<CurrentUser>();
         services.AddScoped<ICurrentUser>(provider => provider.GetRequiredService<CurrentUser>());
-        services.AddScoped<RequestAuthorizer>();
+        services.AddScoped(typeof(IAuthorizationProvider), options.AuthorizationProvider ?? typeof(AttributeAuthorization));
         services.AddScoped<ITransactionProvider, NoTransactions>();
 
         // Pipeline steps, outermost first: the built-in ones, then the app's own.

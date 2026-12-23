@@ -9,6 +9,26 @@ public sealed class DispatcherOptions
 
     internal bool UsesRequestScope { get; private set; }
 
+    internal Type? AuthorizationProvider { get; private set; }
+
+    /// <summary>
+    /// Lets <typeparamref name="TProvider"/>, registered as a scoped service, decide for every Request whether the current
+    /// user may send it, instead of the [Authorize] and [AllowAnonymous] attributes. A Request then needs neither attribute,
+    /// and the Dispatcher no longer uses the ASP.NET Core policies. Every <see cref="IRequestAuthorizer{TRequest}"/> still
+    /// runs after it.
+    /// </summary>
+    /// <typeparam name="TProvider">The provider.</typeparam>
+    /// <returns>These options.</returns>
+    /// <exception cref="InvalidOperationException">A provider was chosen already.</exception>
+    public DispatcherOptions AuthorizeWith<TProvider>()
+        where TProvider : class, IAuthorizationProvider
+    {
+        if (AuthorizationProvider is not null) throw new InvalidOperationException($"The Dispatcher already authorizes with {AuthorizationProvider.Name}; choose one provider.");
+
+        AuthorizationProvider = typeof(TProvider);
+        return this;
+    }
+
     /// <summary>
     /// For a Web API: every Request runs in the scope of the HTTP request that sends it, as the user of
     /// <c>HttpContext.User</c>, so the Requests of one HTTP request share its DbContext. Without this option every

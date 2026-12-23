@@ -36,8 +36,9 @@ internal abstract class RequestRunner<TRequest, TResponse> : RequestRunner<TResp
 
     public sealed override async Task<IReadOnlyList<ValidationError>> ValidateAsync(object request, IServiceProvider services, CancellationToken cancellationToken)
     {
-        await services.GetRequiredService<RequestAuthorizer>().AuthorizeAsync(typeof(TRequest));
-        return await RequestValidation.ValidateAsync((TRequest)request, services.GetServices<IRequestValidator<TRequest>>(), cancellationToken);
+        var typedRequest = (TRequest)request;
+        await RequestAuthorization.AuthorizeAsync(typedRequest, services.GetRequiredService<IAuthorizationProvider>(), services.GetServices<IRequestAuthorizer<TRequest>>(), cancellationToken);
+        return await RequestValidation.ValidateAsync(typedRequest, services.GetServices<IRequestValidator<TRequest>>(), cancellationToken);
     }
 
     protected abstract Task<TResponse> HandleAsync(TRequest request, IServiceProvider services, CancellationToken cancellationToken);

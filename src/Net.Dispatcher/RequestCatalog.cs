@@ -1,6 +1,9 @@
 namespace Net.Dispatcher;
 
-/// <summary>The startup checks: every Request has exactly one Handler of the right kind and states its authorization.</summary>
+/// <summary>
+/// The startup checks: every Request has exactly one Handler of the right kind, and states its authorization unless a
+/// provider of the app's own authorizes instead of the attributes.
+/// </summary>
 internal static class RequestCatalog
 {
     private static readonly HashSet<Type> handlerContracts =
@@ -10,7 +13,7 @@ internal static class RequestCatalog
         typeof(ICommandHandler<>),
     ];
 
-    public static IReadOnlyList<string> FindProblems(IReadOnlyCollection<Type> types)
+    public static IReadOnlyList<string> FindProblems(IReadOnlyCollection<Type> types, bool attributesAuthorize = true)
     {
         var handlers = types
             .SelectMany(type => type.GetInterfaces()
@@ -44,7 +47,7 @@ internal static class RequestCatalog
                 problems.Add($"{name} has {matching.Count} Handlers ({string.Join(", ", matching.Select(handler => handler.Implementation.FullName))}); it needs exactly one.");
             }
 
-            if (!AuthorizationRules.Of(requestType).IsDeclared)
+            if (attributesAuthorize && AuthorizationRules.Of(requestType) is { IsDeclared: false })
             {
                 problems.Add($"{name} has neither [Authorize] nor [AllowAnonymous]; every Request states who may send it.");
             }

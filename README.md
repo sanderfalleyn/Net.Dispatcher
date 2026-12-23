@@ -3,12 +3,12 @@
 A dispatcher for Blazor Server apps and Web APIs that put every use case in a Feature: a Request, its Handler and, optionally, its Validator. A component or an endpoint sends the Request through `IDispatcher`, and the Dispatcher:
 
 - runs every Request in the right DI scope: in Blazor Server a scope of its own, in a Web API the scope of the HTTP request;
-- checks the Request's `[Authorize]` or `[AllowAnonymous]`;
+- checks who may send the Request: its `[Authorize]` or `[AllowAnonymous]`, or a provider of your own, and authorizers that look at its data;
 - runs its validators, such as FluentValidation Validators;
 - runs a Command in a transaction of the database library you choose, saves and commits it: EF Core, Dapper or NHibernate;
 - logs the name and duration of every Request, never its contents.
 
-The app refuses to start when a Request has no Handler, more than one, or no authorization attribute.
+The app refuses to start when a Request has no Handler, more than one, or no authorization attribute (unless a provider of your own authorizes instead).
 
 ## Packages
 
@@ -156,6 +156,67 @@ public sealed class Validator : IRequestValidator<Command>
 
 Without either, no Request is validated. The Dispatcher runs every validator of a Request, and rejects it with an `InvalidRequestException` that holds the errors of all of them.
 
+## Authorization
+
+The Dispatcher does not sign users in: it takes the user the app signed in, from the Blazor circuit or from `HttpContext.User` (see [Which DI scope](#which-di-scope)), and gives it to every Handler, validator and authorizer as `ICurrentUser`. Before validation it asks two things, and rejects the Request with a `ForbiddenException` when either says no:
+
+1. **The authorization provider**: may this user send this kind of Request? By default, the Request's `[Authorize]` or `[AllowAnonymous]`.
+2. **Every authorizer of the Request**: may this user send it with this data?
+
+### The attributes
+
+`[Authorize]` takes the policies, roles and schemes of ASP.NET Core, which the Dispatcher checks through `IAuthorizationService`; register them with `AddAuthorization()`. It passes the Request as the resource, so a resource-based `AuthorizationHandler<TRequirement, TRequest>` of a policy can look at its data.
+
+### An authorizer per Request
+
+An authorizer implements `IRequestAuthorizer<TRequest>`, and nests in the Feature like its Validator. `AddDispatcher` registers it; it gets the Request and may inject what it needs:
+
+```csharp
+public static class CompleteTodo
+{
+    [Authorize]
+    public sealed record Command(int TodoId) : ICommand;
+
+    // Only the owner completes a Todo.
+    public sealed class Authorizer(AppDbContext db, ICurrentUser user) : IRequestAuthorizer<Command>
+    {
+        public Task<bool> IsAllowedAsync(Command command, CancellationToken cancellationToken) =>
+            db.Todos.AnyAsync(todo => todo.Id == command.TodoId && todo.OwnerId == user.Id, cancellationToken);
+    }
+
+    public sealed class Handler(AppDbContext db) : ICommandHandler<Command>
+    {
+        // ...
+    }
+}
+```
+
+A Request may have several; every one must allow it. They run only after the provider allowed the Request, so after `[Authorize]` the user is signed in.
+
+### An authorization provider of your own
+
+For authorization that is not in attributes, such as permissions kept in a database, implement `IAuthorizationProvider` and choose it with `AuthorizeWith<TProvider>()`. It decides for every Request instead of the attributes: a Request then needs neither `[Authorize]` nor `[AllowAnonymous]`, the startup check for them is off, and the Dispatcher no longer uses the ASP.NET Core policies. The authorizers of a Request still run after it.
+
+```csharp
+builder.Services.AddDispatcher(typeof(Program).Assembly, options => options.AuthorizeWith<PermissionAuthorization>())
+    .WithEntityFrameworkCore<AppDbContext>();
+```
+
+```csharp
+public sealed class PermissionAuthorization(IPermissions permissions, ICurrentUser user) : IAuthorizationProvider
+{
+    // Generic in the Request type: typeof(TRequest) names the kind of Request, request holds its data.
+    public Task<bool> IsAllowedAsync<TRequest>(TRequest request, CancellationToken cancellationToken) =>
+        permissions.MayAsync(user.Id, typeof(TRequest), cancellationToken);
+}
+```
+
+The Dispatcher resolves it from the Request's scope. One app chooses one provider; a second one stops the app at startup. Deny what the provider does not know: a Request that it lets through by accident is not protected.
+
+### Before validation
+
+The provider and the authorizers run before validation, so a user who may not send a Request never learns which of its fields are wrong. They also get invalid Requests, such as an empty id: deny those, or let the validators reject them by allowing them. They run before the transaction too, so read with `AnyAsync` or `AsNoTracking`, and do not change data. `IDispatcher.ValidateAsync` runs them as well, so a form with `DispatcherValidation` runs them every time a field changes: keep them quick.
+
 ## A Feature
 
 ```csharp
@@ -220,7 +281,7 @@ The Request's `[Authorize]` is what protects it, so the endpoint needs no author
 
 ## Rules
 
-- **Every Request states its authorization.** A Request without `[Authorize]` or `[AllowAnonymous]` stops the app at startup. A missing attribute never quietly means "allowed".
+- **Every Request states its authorization.** A Request without `[Authorize]` or `[AllowAnonymous]` stops the app at startup. A missing attribute never quietly means "allowed". With a provider of your own, that provider decides for every Request instead.
 - **A Handler or validator never sends another Request.** The Dispatcher throws when it does. Share logic through a Query, an entity method or a service, not through another Feature.
 - **A Handler does not commit.** It may save when it needs a generated value; that stays inside the transaction, and an exception afterwards still rolls everything back.
 
@@ -229,7 +290,7 @@ The Request's `[Authorize]` is what protects it, so the endpoint needs no author
 | Exception | Thrown when |
 |---|---|
 | `InvalidRequestException` | A validator rejects the Request; `Errors` holds a `ValidationError` per problem |
-| `ForbiddenException` | The current user may not send it |
+| `ForbiddenException` | The current user may not send it: the authorization provider or an authorizer of the Request said no |
 | `NotFoundException` | A Handler throws it when what the Request refers to does not exist |
 
 In a Web API, `AddDispatcherProblemDetails` with `app.UseExceptionHandler()` turns them into ProblemDetails responses:
@@ -285,7 +346,7 @@ For this, the Command has settable properties instead of a positional constructo
 Every Request runs through these steps, outermost first:
 
 1. **Logging**: name, duration and outcome.
-2. **Authorization**: `[Authorize]` policies and roles, or `[AllowAnonymous]`.
+2. **Authorization**: the provider, by default the `[Authorize]` policies and roles or `[AllowAnonymous]`, then every `IRequestAuthorizer<TRequest>`.
 3. **Validation**: every `IRequestValidator<TRequest>`, FluentValidation Validators included.
 4. **Transaction**: for a Command, through the provider you chose.
 5. Your own steps, in the order you add them.

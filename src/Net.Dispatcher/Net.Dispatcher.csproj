@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <PackageId>Net.Dispatcher</PackageId>
-    <Description>A dispatcher for Blazor Server and Web APIs, without package dependencies. Every Request runs in its own DI scope, or in the scope of the HTTP request in a Web API, is authorized and validated, and a Command runs in a transaction of the database library you choose. The app refuses to start when a Request has no Handler or no authorization attribute.</Description>
+    <Description>A dispatcher for Blazor Server and Web APIs, without package dependencies. Every Request runs in its own DI scope, or in the scope of the HTTP request in a Web API, is authorized, also on its data, and validated, and a Command runs in a transaction of the database library you choose. The app refuses to start when a Request has no Handler or no authorization attribute.</Description>
     <PackageTags>blazor;blazor-server;web-api;aspnetcore;problem-details;dispatcher;mediator;cqrs;vertical-slice</PackageTags>
   </PropertyGroup>
 

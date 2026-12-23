@@ -18,7 +18,8 @@ public interface IDispatcher
     Task<TResponse> SendAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Checks authorization and runs only the validators of <paramref name="request"/>, without its Handler.
+    /// Checks authorization, every <see cref="IRequestAuthorizer{TRequest}"/> of <paramref name="request"/> included, and runs
+    /// only its validators, without its Handler.
     /// Forms use it to show field errors before they submit.
     /// </summary>
     /// <exception cref="ForbiddenException">The current user may not send the Request.</exception>

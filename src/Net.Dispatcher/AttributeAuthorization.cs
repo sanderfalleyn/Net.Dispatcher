@@ -3,21 +3,25 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace Net.Dispatcher;
 
-internal sealed class RequestAuthorizer(
+/// <summary>
+/// The provider until the app chooses one: checks the [Authorize] or [AllowAnonymous] of the Request against the app's
+/// policies, with the Request as the resource, so an <c>AuthorizationHandler&lt;TRequirement, TResource&gt;</c> can look at its data.
+/// </summary>
+internal sealed class AttributeAuthorization(
     IAuthorizationService authorizationService,
     IAuthorizationPolicyProvider policyProvider,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser) : IAuthorizationProvider
 {
-    public async Task AuthorizeAsync(Type requestType)
+    public async Task<bool> IsAllowedAsync<TRequest>(TRequest request, CancellationToken cancellationToken)
     {
-        var rules = AuthorizationRules.Of(requestType);
-        if (rules.AllowAnonymous) return;
+        var rules = AuthorizationRules.Of(typeof(TRequest));
+        if (rules.AllowAnonymous) return true;
 
         var policy = await AuthorizationPolicy.CombineAsync(policyProvider, rules.Authorize)
-            ?? throw new InvalidOperationException($"{RequestNames.Of(requestType)} has neither [Authorize] nor [AllowAnonymous].");
+            ?? throw new InvalidOperationException($"{RequestNames.Of(typeof(TRequest))} has neither [Authorize] nor [AllowAnonymous].");
 
-        var result = await authorizationService.AuthorizeAsync(currentUser.Principal, resource: null, policy);
-        if (!result.Succeeded) throw new ForbiddenException(requestType);
+        var result = await authorizationService.AuthorizeAsync(currentUser.Principal, request, policy);
+        return result.Succeeded;
     }
 }
 
