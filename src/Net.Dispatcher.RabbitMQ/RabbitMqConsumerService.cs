@@ -74,7 +74,7 @@ internal sealed class RabbitMqConsumerService(
     {
         var channel = await connection.OpenChannelAsync(confirmPublishing: false, stoppingToken);
         var queue = options.QueuePrefix + subscription.Handler;
-        await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false, cancellationToken: stoppingToken);
+        await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false, new Dictionary<string, object?>(options.QueueArguments), cancellationToken: stoppingToken);
         foreach (var eventName in subscription.Events)
         {
             await channel.QueueBindAsync(queue, options.Exchange, eventName, cancellationToken: stoppingToken);

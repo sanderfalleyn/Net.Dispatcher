@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using RabbitMQ.Client;
 
 namespace Net.Dispatcher;
 
@@ -56,4 +57,16 @@ public sealed class RabbitMqOptions
 
     /// <summary>How long to wait before an event that could not be stored goes back to its queue; default 5 seconds.</summary>
     public TimeSpan RedeliveryDelay { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// The arguments of the queues, such as <c>x-dead-letter-exchange</c> for messages that are no event of Net.Dispatcher.
+    /// RabbitMQ refuses to declare a queue that exists with other arguments: delete the queue first, or use a policy instead.
+    /// </summary>
+    public IDictionary<string, object?> QueueArguments { get; } = new Dictionary<string, object?>();
+
+    /// <summary>
+    /// Changes how the app connects, after the Dispatcher has set <see cref="Uri"/>: such as the client certificate in
+    /// <see cref="ConnectionFactory.Ssl"/>, or the heartbeat.
+    /// </summary>
+    public Action<ConnectionFactory>? ConfigureConnection { get; set; }
 }

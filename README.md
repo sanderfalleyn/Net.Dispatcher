@@ -313,6 +313,10 @@ public sealed class AwardPoints(AppDbContext db, ICurrentUser user) : IEventHand
 - **Loops.** Events that raise each other through their handlers stop at `MaxDepth`: raising one deeper throws.
 - **More instances.** Every instance of the app delivers. A row is claimed for `LockDuration`, so one instance delivers it; a handler's transaction removes its row first, so when two instances get the same row anyway, the second one finds it gone and leaves it. Work outside the database, such as an e-mail, happens again when the transaction fails after it: keep it safe to repeat.
 
+`Raise` with a delay delivers an event later, such as a reminder: `events.Raise(new TodoDue(todo.Id), after: TimeSpan.FromDays(1))`. The event waits in the outbox, so it survives a restart, and arrives at most `PollingInterval` late. It cannot be taken back: let its handler check whether it still matters.
+
+An event handler can inject `ICurrentEvent`, with the `Id` of the event and the `Attempt`. The id is the same for every attempt and in every app: pass it on, together with the name of the handler, as the idempotency key of a mail or payment service, so a second attempt does not mail or charge twice.
+
 `Raise` throws in a Request that only reads, outside the Dispatcher, and without `WithEvents`. Change the delivery in `WithEvents`:
 
 | Option | Default | |
@@ -323,6 +327,8 @@ public sealed class AwardPoints(AppDbContext db, ICurrentUser user) : IEventHand
 | `RetryDelay` | 2, 4, 8 ... seconds, at most an hour | How long to wait after a failed attempt |
 | `LockDuration` | 5 minutes | How long a claimed row stays claimed |
 | `MaxDepth` | 10 | How deep events may raise each other |
+| `RememberReceivedFor` | 7 days | How long an event from a broker is remembered in [the inbox](#the-inbox-table), to skip it when it arrives again |
+| `SerializerOptions` | `JsonSerializerOptions.Default` | How events are written as JSON and read back; the rows that wait and the other apps on a broker must understand it too |
 
 ### Names
 
@@ -400,6 +406,25 @@ CREATE INDEX IX_DispatcherOutbox_NextAttemptAt ON DispatcherOutbox (NextAttemptA
 CREATE INDEX IX_DispatcherOutbox_EventId_Handler ON DispatcherOutbox (EventId, Handler);
 ```
 
+### The inbox table
+
+Only for an app that gets its events through a message broker, such as RabbitMQ. A broker may bring an event twice, such as after a lost connection, even when its handler has run already. The inbox remembers which events arrived for which handler, for `RememberReceivedFor`, so the second one is skipped. Without it, an event is only recognized while it waits in the outbox, and a late duplicate runs its handler again.
+
+- **EF Core**: `modelBuilder.AddDispatcherOutbox().AddDispatcherInbox()`, and add a migration.
+- **Dapper**: create the table with the script below, and call `WithDapperInboxTable()` after `WithDapper`.
+- **NHibernate**: `configuration.AddDispatcherOutbox().AddDispatcherInbox()`, and create the table with the script below, or with `SchemaUpdate`.
+- **A provider of your own**: implement `RemembersReceived`, `ReceiveAsync` and `ForgetReceivedAsync` of `IOutbox`.
+
+```sql
+CREATE TABLE DispatcherInbox (
+    EventId uniqueidentifier NOT NULL,
+    Handler nvarchar(400) NOT NULL,
+    ReceivedAt datetime2 NOT NULL,
+    PRIMARY KEY (EventId, Handler)
+);
+CREATE INDEX IX_DispatcherInbox_ReceivedAt ON DispatcherInbox (ReceivedAt);
+```
+
 ### RabbitMQ
 
 With `Net.Dispatcher.RabbitMQ`, the events travel through RabbitMQ, so other apps get them too:
@@ -423,9 +448,11 @@ The outbox then holds one row per event. The Dispatcher publishes it to the dura
 
 - The instances of one app share its queues, so one of them handles each event. Another app on the same exchange, with its own `QueuePrefix`, gets every event too.
 - The body is the event as JSON. The event's id is the message id; the user, the depth and the trace travel in headers. Another app reads the event into a type with the same name: give the event an `[EventName]`, and each app a type of its own.
-- RabbitMQ may bring an event twice; the second one is skipped while the first waits in the outbox. Once its handler ran, a late duplicate runs it again: make such a handler safe to repeat.
+- RabbitMQ may bring an event twice. With [the inbox table](#the-inbox-table) the second one is skipped; without it, only while the first waits in the outbox.
 - The queues exist once the app has started for the first time: an event published before then does not reach them.
-- A message that is no event of Net.Dispatcher is rejected, and goes to the dead-letter exchange of its queue, if it has one.
+- A message that is no event of Net.Dispatcher is rejected, and goes to the dead-letter exchange of its queue, if it has one: `options.QueueArguments["x-dead-letter-exchange"] = "dead-letters"`. RabbitMQ refuses to declare a queue that exists already with other arguments, so set a policy on RabbitMQ for those.
+- `QueueArguments` can also make the queues quorum queues, with `["x-queue-type"] = "quorum"`. RabbitMQ 4 drops a message of a quorum queue after 20 redeliveries, so an event may get lost while the database is down for long: raise `x-delivery-limit`, or set a dead-letter exchange.
+- `ConfigureConnection` changes the `ConnectionFactory`, such as for a client certificate: `options.ConfigureConnection = factory => factory.Ssl.CertPath = "client.pfx"`.
 
 ### Health checks
 
@@ -613,7 +640,7 @@ builder.Services.AddOpenTelemetry()
 
 - **A Request** gets a span named after it, such as `CompleteTodo.Command`, with `dispatcher.request.kind` (`command` or `query`) and `dispatcher.outcome`: `success`, `invalid`, `forbidden`, `not_found` or `failed`. Only a failure marks the span as an error, with its exception and `error.type`: a rejection is an answer to the user.
 - **An event** carries the trace in which it was raised: the outbox stores it in the column `TraceParent`, and RabbitMQ in the header `traceparent`. The span of each handler, named after the handler's type, is a child of the span that raised the event, also when it runs later, after a retry, or in another app. With RabbitMQ, a `publish` span and a `receive` span come in between, with the OpenTelemetry messaging tags.
-- **The histograms**, in seconds: `dispatcher.request.duration` by Request, kind and outcome; `dispatcher.event.delivery.duration` by event, destination (the handler, or `publisher`) and outcome (`success`, `retry`, `gave_up` or `delivered_elsewhere`); and `dispatcher.event.delivery.delay`, how long an event waited in the outbox before an attempt to deliver it began.
+- **The histograms**, in seconds: `dispatcher.request.duration` by Request, kind and outcome; `dispatcher.event.delivery.duration` by event, destination (the handler, or `publisher`) and outcome (`success`, `retry`, `gave_up` or `delivered_elsewhere`); and `dispatcher.event.delivery.delay`, how long an event waited in the outbox before an attempt to deliver it began, the delay it was raised with included.
 
 Like the logs, spans and measurements never hold the contents of a Request or an event.
 

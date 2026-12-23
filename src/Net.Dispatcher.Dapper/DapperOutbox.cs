@@ -8,13 +8,18 @@ internal sealed record DapperOutboxTable(string Name)
     public const string DefaultName = "DispatcherOutbox";
 }
 
+/// <param name="Name">Null until WithDapperInboxTable: the outbox then recognizes a received event only while it waits.</param>
+internal sealed record DapperInboxTable(string? Name);
+
 /// <summary>
 /// The outbox on the connection of <see cref="DbSession"/>, in plain SQL that SQL Server, PostgreSQL, MySQL and SQLite
 /// all accept: rows are added in the transaction of the Command.
 /// </summary>
-internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table) : IOutbox
+internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, DapperInboxTable inbox) : IOutbox
 {
     private const string Columns = "Id, EventId, EventType, Payload, Handler, UserId, UserName, Depth, CreatedAt, Attempts, NextAttemptAt, Error, TraceParent";
+
+    public bool RemembersReceived => inbox.Name is not null;
 
     public async Task AddAsync(IReadOnlyList<OutboxMessage> messages, CancellationToken cancellationToken)
     {
@@ -40,22 +45,42 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table) :
         }
     }
 
-    public async Task<bool> ContainsAsync(Guid eventId, string handler, CancellationToken cancellationToken)
+    public Task<bool> ContainsAsync(Guid eventId, string handler, CancellationToken cancellationToken) => ContainsAsync(table.Name, eventId, handler, cancellationToken);
+
+    public async Task<bool> ReceiveAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
+        if (await ContainsAsync(inbox.Name ?? table.Name, message.EventId, message.Handler!, cancellationToken)) return false;
+
+        if (inbox.Name is { } inboxTable)
+        {
+            // When two copies arrive at the same time, the key lets one of them commit; the broker brings the other again.
+            await using var command = CreateCommand($"INSERT INTO {inboxTable} (EventId, Handler, ReceivedAt) VALUES (@EventId, @Handler, @ReceivedAt)");
+            AddParameter(command, "@EventId", message.EventId);
+            AddParameter(command, "@Handler", message.Handler);
+            AddParameter(command, "@ReceivedAt", message.CreatedAt);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await AddAsync([message], cancellationToken);
+        return true;
+    }
+
+    public async Task<int> ForgetReceivedAsync(DateTime before, CancellationToken cancellationToken)
+    {
+        if (inbox.Name is not { } inboxTable) return 0;
+
         await session.OpenAsync(cancellationToken);
-        await using var command = CreateCommand($"SELECT COUNT(*) FROM {table.Name} WHERE EventId = @EventId AND Handler = @Handler");
-        AddParameter(command, "@EventId", eventId);
-        AddParameter(command, "@Handler", handler);
-        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture) > 0;
+        await using var command = CreateCommand($"DELETE FROM {inboxTable} WHERE ReceivedAt < @Before");
+        AddParameter(command, "@Before", before);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<OutboxMessage>> ClaimAsync(int count, DateTime now, DateTime lockedUntil, CancellationToken cancellationToken)
     {
         await session.OpenAsync(cancellationToken);
 
-        // No LIMIT or TOP, which not every database knows: reading stops after count rows.
         var due = new List<OutboxMessage>();
-        await using (var select = CreateCommand($"SELECT {Columns} FROM {table.Name} WHERE NextAttemptAt <= @Now ORDER BY NextAttemptAt"))
+        await using (var select = CreateCommand($"SELECT {Columns} FROM {table.Name} WHERE NextAttemptAt <= @Now ORDER BY NextAttemptAt{Limit(count)}"))
         {
             AddParameter(select, "@Now", now);
             await using var reader = await select.ExecuteReaderAsync(cancellationToken);
@@ -118,7 +143,7 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table) :
     {
         await session.OpenAsync(cancellationToken);
         var givenUp = new List<OutboxMessage>();
-        await using var command = CreateCommand($"SELECT {Columns} FROM {table.Name} WHERE NextAttemptAt IS NULL ORDER BY CreatedAt");
+        await using var command = CreateCommand($"SELECT {Columns} FROM {table.Name} WHERE NextAttemptAt IS NULL ORDER BY CreatedAt{Limit(count)}");
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (givenUp.Count < count && await reader.ReadAsync(cancellationToken))
         {
@@ -148,6 +173,24 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table) :
         AddParameter(command, "@Id", id);
         return await command.ExecuteNonQueryAsync(cancellationToken) is 1;
     }
+
+    private async Task<bool> ContainsAsync(string tableName, Guid eventId, string handler, CancellationToken cancellationToken)
+    {
+        await session.OpenAsync(cancellationToken);
+        await using var command = CreateCommand($"SELECT COUNT(*) FROM {tableName} WHERE EventId = @EventId AND Handler = @Handler");
+        AddParameter(command, "@EventId", eventId);
+        AddParameter(command, "@Handler", handler);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture) > 0;
+    }
+
+    // Databases differ in how a query says how many rows it wants. For another connection, such as a wrapper of a
+    // profiler, the query asks for all rows, and reading stops after count.
+    private string Limit(int count) => session.Connection.GetType().Name switch
+    {
+        "SqlConnection" => $" OFFSET 0 ROWS FETCH NEXT {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} ROWS ONLY",
+        "NpgsqlConnection" or "MySqlConnection" or "SqliteConnection" or "SQLiteConnection" => $" LIMIT {count.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+        _ => "",
+    };
 
     private DbCommand CreateCommand(string sql)
     {

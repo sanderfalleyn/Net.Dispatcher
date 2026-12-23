@@ -135,12 +135,13 @@ internal sealed class OutboxDelivery(
     {
         var eventType = registry.EventType(message.EventType);
         var handlerType = registry.HandlerType(handlerName);
-        var @event = JsonSerializer.Deserialize(message.Payload, eventType) ?? throw new InvalidOperationException($"The payload of {message.EventType} is empty.");
+        var @event = JsonSerializer.Deserialize(message.Payload, eventType, options.SerializerOptions) ?? throw new InvalidOperationException($"The payload of {message.EventType} is empty.");
         var invoker = EventHandlerInvoker.For(eventType);
 
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         services.GetRequiredService<CurrentUser>().Principal = UserOf(message);
+        services.GetRequiredService<CurrentEvent>().Message = message;
         var events = services.GetRequiredService<EventCollector>();
         var outbox = services.GetRequiredService<IOutbox>();
 
@@ -238,6 +239,12 @@ internal static partial class EventLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The delivery {OutboxMessageId}, which was given up, was removed from the outbox")]
     public static partial void RemovedGivenUp(ILogger logger, Guid outboxMessageId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The outbox has no inbox: an event that a broker brings again after its handler ran, runs that handler again. Add the inbox table to prevent it")]
+    public static partial void NoInbox(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The inbox could not be cleaned up; trying again in an hour")]
+    public static partial void InboxCleanupFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The outbox could not be read; trying again after the polling interval")]
     public static partial void OutboxFailed(ILogger logger, Exception exception);

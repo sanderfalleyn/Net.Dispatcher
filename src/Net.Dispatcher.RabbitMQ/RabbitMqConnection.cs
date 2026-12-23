@@ -54,7 +54,11 @@ internal sealed class RabbitMqConnection(RabbitMqOptions options) : IAsyncDispos
         await gate.WaitAsync(cancellationToken);
         try
         {
-            connection ??= await new ConnectionFactory { Uri = options.Uri!, ClientProvidedName = "Net.Dispatcher" }.CreateConnectionAsync(cancellationToken);
+            if (connection is { } opened) return opened;
+
+            var factory = new ConnectionFactory { Uri = options.Uri!, ClientProvidedName = "Net.Dispatcher" };
+            options.ConfigureConnection?.Invoke(factory);
+            connection = await factory.CreateConnectionAsync(cancellationToken);
             return connection;
         }
         finally

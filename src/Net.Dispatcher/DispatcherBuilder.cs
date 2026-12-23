@@ -132,5 +132,7 @@ public sealed class DispatcherBuilder
         if (options.MaxAttempts < 1) throw new ArgumentException("MaxAttempts must be at least 1.", parameter);
         if (options.MaxDepth < 1) throw new ArgumentException("MaxDepth must be at least 1.", parameter);
         if (options.RetryDelay is null) throw new ArgumentException("RetryDelay must be set.", parameter);
+        if (options.RememberReceivedFor <= TimeSpan.Zero) throw new ArgumentException("RememberReceivedFor must be positive.", parameter);
+        if (options.SerializerOptions is null) throw new ArgumentException("SerializerOptions must be set.", parameter);
     }
 }

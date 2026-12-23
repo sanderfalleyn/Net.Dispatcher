@@ -1,1 +1,18 @@
 #nullable enable
+Net.Dispatcher.InboxEntry
+Net.Dispatcher.InboxEntry.<Clone>$() -> Net.Dispatcher.InboxEntry!
+Net.Dispatcher.InboxEntry.Deconstruct(out System.Guid EventId, out string! Handler, out System.DateTime ReceivedAt) -> void
+Net.Dispatcher.InboxEntry.Equals(Net.Dispatcher.InboxEntry? other) -> bool
+Net.Dispatcher.InboxEntry.EventId.get -> System.Guid
+Net.Dispatcher.InboxEntry.EventId.init -> void
+Net.Dispatcher.InboxEntry.Handler.get -> string!
+Net.Dispatcher.InboxEntry.Handler.init -> void
+Net.Dispatcher.InboxEntry.InboxEntry(System.Guid EventId, string! Handler, System.DateTime ReceivedAt) -> void
+Net.Dispatcher.InboxEntry.ReceivedAt.get -> System.DateTime
+Net.Dispatcher.InboxEntry.ReceivedAt.init -> void
+override Net.Dispatcher.InboxEntry.Equals(object? obj) -> bool
+override Net.Dispatcher.InboxEntry.GetHashCode() -> int
+override Net.Dispatcher.InboxEntry.ToString() -> string!
+static Net.Dispatcher.InboxEntry.operator !=(Net.Dispatcher.InboxEntry? left, Net.Dispatcher.InboxEntry? right) -> bool
+static Net.Dispatcher.InboxEntry.operator ==(Net.Dispatcher.InboxEntry? left, Net.Dispatcher.InboxEntry? right) -> bool
+static Net.Dispatcher.OutboxModelBuilderExtensions.AddDispatcherInbox(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder, string! table = "DispatcherInbox") -> Microsoft.EntityFrameworkCore.ModelBuilder!

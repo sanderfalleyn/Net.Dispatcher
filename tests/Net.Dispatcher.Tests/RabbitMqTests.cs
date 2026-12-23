@@ -147,6 +147,35 @@ public sealed class RabbitMqTests
     }
 
     [Fact]
+    public async Task A_message_that_is_no_event_goes_to_the_dead_letter_exchange_of_the_queue_arguments()
+    {
+        Assert.SkipWhen(rabbitMqUri is null, "RABBITMQ_URI is not set.");
+        var exchange = NewExchange();
+        var prefix = NewQueuePrefix();
+        var deadLetters = prefix + "dead-letters";
+        await using (var connection = await ConnectAsync())
+        {
+            await using var channel = await connection.CreateChannelAsync(cancellationToken: CancellationToken);
+            await channel.ExchangeDeclareAsync(deadLetters, ExchangeType.Fanout, durable: true, autoDelete: false, cancellationToken: CancellationToken);
+            await channel.QueueDeclareAsync(deadLetters, durable: true, exclusive: false, autoDelete: false, cancellationToken: CancellationToken);
+            await channel.QueueBindAsync(deadLetters, deadLetters, routingKey: "", cancellationToken: CancellationToken);
+        }
+
+        var connections = 0;
+        await using var app = CreateApp(RabbitMqNamedTestFeatures.Types, exchange, prefix, new Deliveries(), configure: options =>
+        {
+            options.QueueArguments["x-dead-letter-exchange"] = deadLetters;
+            options.ConfigureConnection = _ => connections++;
+        });
+        await StartAsync(app, exchange, prefix + Keeper);
+
+        await PublishAsync(exchange, NoteSaved, "{}", messageId: "no guid");
+
+        await Eventually.HoldsAsync(async () => await MessageCountAsync(deadLetters) is 1, "the message was dead-lettered");
+        connections.Should().Be(1);
+    }
+
+    [Fact]
     public async Task The_health_check_reaches_RabbitMQ()
     {
         Assert.SkipWhen(rabbitMqUri is null, "RABBITMQ_URI is not set.");
@@ -161,7 +190,7 @@ public sealed class RabbitMqTests
 
     private static string NewQueuePrefix() => $"tests.{Guid.NewGuid():N}.";
 
-    private static TestApp CreateApp(IEnumerable<Type> features, string exchange, string queuePrefix, Deliveries deliveries, Action<DispatcherBuilder>? more = null) =>
+    private static TestApp CreateApp(IEnumerable<Type> features, string exchange, string queuePrefix, Deliveries deliveries, Action<DispatcherBuilder>? more = null, Action<RabbitMqOptions>? configure = null) =>
         TestApp.Create(features, (dispatcher, _) =>
         {
             dispatcher.WithEntityFrameworkCore<TestDbContext>()
@@ -171,6 +200,7 @@ public sealed class RabbitMqTests
                     options.Uri = new Uri(rabbitMqUri!);
                     options.Exchange = exchange;
                     options.QueuePrefix = queuePrefix;
+                    configure?.Invoke(options);
                 });
             dispatcher.Services.AddSingleton(deliveries);
             more?.Invoke(dispatcher);
@@ -206,7 +236,7 @@ public sealed class RabbitMqTests
     }
 
     /// <summary>Publishes an event as another app of the Dispatcher would, and waits until RabbitMQ has routed it.</summary>
-    private static async Task PublishAsync(string exchange, string eventName, string payload)
+    private static async Task PublishAsync(string exchange, string eventName, string payload, string? messageId = null)
     {
         await using var connection = await ConnectAsync();
         await using var channel = await connection.CreateChannelAsync(
@@ -214,7 +244,7 @@ public sealed class RabbitMqTests
             CancellationToken);
         var properties = new BasicProperties
         {
-            MessageId = Guid.NewGuid().ToString(),
+            MessageId = messageId ?? Guid.NewGuid().ToString(),
             Type = eventName,
             ContentType = "application/json",
             DeliveryMode = DeliveryModes.Persistent,

@@ -22,4 +22,6 @@ For the events of `WithEvents`, map the outbox in your DbContext and add a migra
 protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddDispatcherOutbox();
 ```
 
+With a message broker, such as RabbitMQ, add `.AddDispatcherInbox()` too: an event that the broker brings twice is then handled once.
+
 It depends on Net.Dispatcher and EF Core 10 or later. More in the [Net.Dispatcher README](https://github.com/sanderfalleyn/Net.Dispatcher#readme).

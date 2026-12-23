@@ -15,11 +15,21 @@ internal sealed class EventCollector(
     TimeProvider time,
     IEnumerable<IEventPublisher> publishers) : IEvents
 {
-    // With the span it was raised in, so the span of its delivery joins that trace.
-    private readonly List<(IEvent Event, string? TraceParent)> raised = [];
+    // With the span it was raised in, so the span of its delivery joins that trace; and when it is due, if it has a delay.
+    private readonly List<(IEvent Event, string? TraceParent, DateTime? DueAt)> raised = [];
     private int? depth;
 
-    public void Raise(IEvent @event)
+    public void Raise(IEvent @event) => Raise(@event, dueAt: null);
+
+    public void Raise(IEvent @event, TimeSpan after)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(after, TimeSpan.Zero);
+        var now = time.GetUtcNow().UtcDateTime;
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(after, DateTime.MaxValue - now);
+        Raise(@event, now + after);
+    }
+
+    private void Raise(IEvent @event, DateTime? dueAt)
     {
         ArgumentNullException.ThrowIfNull(@event);
 
@@ -28,7 +38,7 @@ internal sealed class EventCollector(
         if (depth is not { } current) throw new InvalidOperationException($"{name} was raised outside a Command: raise events from the Handler of a Command, or from an event handler.");
         if (current > options.MaxDepth) throw new InvalidOperationException($"{name} was raised at depth {current}, deeper than MaxDepth ({options.MaxDepth}) allows: events probably raise each other in a loop.");
 
-        raised.Add((@event, Activity.Current?.Id));
+        raised.Add((@event, Activity.Current?.Id, dueAt));
     }
 
     /// <summary>Runs one attempt and adds its events to the outbox; returns whether there were any.</summary>
@@ -59,11 +69,11 @@ internal sealed class EventCollector(
         var now = time.GetUtcNow().UtcDateTime;
         var publishes = publishers.Any();
         var messages = new List<OutboxMessage>();
-        foreach (var (@event, traceParent) in raised)
+        foreach (var (@event, traceParent, dueAt) in raised)
         {
             var type = @event.GetType();
             var eventId = Guid.CreateVersion7();
-            var payload = JsonSerializer.Serialize(@event, type);
+            var payload = JsonSerializer.Serialize(@event, type, options.SerializerOptions);
 
             // With a broker, it brings the event to the handlers; without one, every handler gets a row of its own.
             var handlers = publishes ? [null] : registry.HandlersOf(type).Select(handler => (string?)EventNames.Of(handler));
@@ -71,7 +81,7 @@ internal sealed class EventCollector(
             {
                 messages.Add(new OutboxMessage(
                     Guid.CreateVersion7(), eventId, EventNames.Of(type), payload, handler, user.Id, user.Principal.Identity?.Name,
-                    eventDepth, now, Attempts: 0, NextAttemptAt: now, Error: null)
+                    eventDepth, now, Attempts: 0, NextAttemptAt: dueAt ?? now, Error: null)
                 {
                     TraceParent = traceParent,
                 });

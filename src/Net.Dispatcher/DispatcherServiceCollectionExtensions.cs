@@ -105,6 +105,8 @@ public static class DispatcherServiceCollectionExtensions
         services.AddScoped<IOutbox, NoOutbox>();
         services.AddScoped<EventCollector>();
         services.AddScoped<IEvents>(provider => provider.GetRequiredService<EventCollector>());
+        services.AddScoped<CurrentEvent>();
+        services.AddScoped<ICurrentEvent>(provider => provider.GetRequiredService<CurrentEvent>());
 
         // Pipeline steps, outermost first: the built-in ones, then the app's own.
         services.AddScoped(typeof(IPipelineStep<,>), typeof(DiagnosticsStep<,>));

@@ -32,3 +32,14 @@ override Net.Dispatcher.OutboxStatus.ToString() -> string!
 static Net.Dispatcher.DispatcherHealthChecksBuilderExtensions.AddDispatcherOutbox(this Microsoft.Extensions.DependencyInjection.IHealthChecksBuilder! builder, System.Action<Net.Dispatcher.OutboxHealthOptions!>? configure = null, string! name = "dispatcher-outbox", Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus failureStatus = Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Degraded, System.Collections.Generic.IEnumerable<string!>? tags = null) -> Microsoft.Extensions.DependencyInjection.IHealthChecksBuilder!
 static Net.Dispatcher.OutboxStatus.operator !=(Net.Dispatcher.OutboxStatus? left, Net.Dispatcher.OutboxStatus? right) -> bool
 static Net.Dispatcher.OutboxStatus.operator ==(Net.Dispatcher.OutboxStatus? left, Net.Dispatcher.OutboxStatus? right) -> bool
+Net.Dispatcher.EventOptions.RememberReceivedFor.get -> System.TimeSpan
+Net.Dispatcher.EventOptions.RememberReceivedFor.set -> void
+Net.Dispatcher.EventOptions.SerializerOptions.get -> System.Text.Json.JsonSerializerOptions!
+Net.Dispatcher.EventOptions.SerializerOptions.set -> void
+Net.Dispatcher.ICurrentEvent
+Net.Dispatcher.ICurrentEvent.Attempt.get -> int
+Net.Dispatcher.ICurrentEvent.Id.get -> System.Guid
+Net.Dispatcher.IEvents.Raise(Net.Dispatcher.IEvent! event, System.TimeSpan after) -> void
+Net.Dispatcher.IOutbox.ForgetReceivedAsync(System.DateTime before, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+Net.Dispatcher.IOutbox.ReceiveAsync(Net.Dispatcher.OutboxMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+Net.Dispatcher.IOutbox.RemembersReceived.get -> bool

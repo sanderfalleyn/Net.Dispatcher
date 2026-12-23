@@ -63,6 +63,35 @@ public static class EventTestFeatures
         }
     }
 
+    /// <summary>Raises an event with a delay, whose handler records the event as <see cref="ICurrentEvent"/> tells it.</summary>
+    public static class RemindLater
+    {
+        [AllowAnonymous]
+        public sealed record Command(string Id, TimeSpan After) : ICommand;
+
+        public sealed record Reminder(string Id) : IEvent;
+
+        public sealed class Handler(IEvents events) : ICommandHandler<Command>
+        {
+            public Task HandleAsync(Command command, CancellationToken cancellationToken)
+            {
+                events.Raise(new Reminder(command.Id), command.After);
+                return Task.CompletedTask;
+            }
+        }
+
+        public sealed class Remind(ICurrentEvent current, FailurePlan failures, Deliveries deliveries, ICurrentUser user) : IEventHandler<Reminder>
+        {
+            public Task HandleAsync(Reminder @event, CancellationToken cancellationToken)
+            {
+                deliveries.Record(nameof(Remind), $"{current.Id} attempt {current.Attempt}", user);
+                if (failures.ShouldFail(@event.Id)) throw new InvalidOperationException("Reminding failed.");
+
+                return Task.CompletedTask;
+            }
+        }
+    }
+
     /// <summary>A Request that only reads, and raises an event anyway.</summary>
     public static class ReadAndRaise
     {

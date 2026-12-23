@@ -1,3 +1,6 @@
 #nullable enable
 Net.Dispatcher.RabbitMqHealthChecksBuilderExtensions
 static Net.Dispatcher.RabbitMqHealthChecksBuilderExtensions.AddDispatcherRabbitMq(this Microsoft.Extensions.DependencyInjection.IHealthChecksBuilder! builder, string! name = "dispatcher-rabbitmq", Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus failureStatus = Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Degraded, System.Collections.Generic.IEnumerable<string!>? tags = null) -> Microsoft.Extensions.DependencyInjection.IHealthChecksBuilder!
+Net.Dispatcher.RabbitMqOptions.ConfigureConnection.get -> System.Action<RabbitMQ.Client.ConnectionFactory!>?
+Net.Dispatcher.RabbitMqOptions.ConfigureConnection.set -> void
+Net.Dispatcher.RabbitMqOptions.QueueArguments.get -> System.Collections.Generic.IDictionary<string!, object?>!

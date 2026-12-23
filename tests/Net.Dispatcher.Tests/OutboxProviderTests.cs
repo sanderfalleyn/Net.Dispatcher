@@ -178,6 +178,30 @@ public sealed class OutboxProviderTests
         rows.Should().OnlyContain(row => row.Attempts == 0 && row.NextAttemptAt == now);
     }
 
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task The_inbox_recognizes_an_event_after_its_handler_ran_until_it_is_forgotten(string provider)
+    {
+        await using var app = CreateApp(provider, out var clock);
+        var receiver = app.Services.GetRequiredService<IEventReceiver>();
+        var handler = receiver.Subscriptions.Should().ContainSingle().Subject.Handler;
+        var envelope = new EventEnvelope(Guid.NewGuid(), EventNames.Of(typeof(ProviderEventTestFeatures.NoteAdded)), """{"Id":"a"}""", UserId: null, UserName: null, Depth: 1);
+
+        await receiver.ReceiveAsync(envelope, handler, CancellationToken);
+        await app.DeliverEventsAsync();
+        await receiver.ReceiveAsync(envelope, handler, CancellationToken);
+        var afterTheDuplicate = await app.OutboxAsync();
+        var forgottenTooSoon = await WithOutboxAsync(app, outbox => outbox.ForgetReceivedAsync(clock.UtcNow, CancellationToken));
+        var forgotten = await WithOutboxAsync(app, outbox => outbox.ForgetReceivedAsync(clock.UtcNow.AddSeconds(1), CancellationToken));
+        await receiver.ReceiveAsync(envelope, handler, CancellationToken);
+
+        (await NotesAsync(app)).Should().Equal("a-handled");
+        afterTheDuplicate.Should().BeEmpty();
+        forgottenTooSoon.Should().Be(0);
+        forgotten.Should().Be(1);
+        (await app.OutboxAsync()).Should().ContainSingle().Which.EventId.Should().Be(envelope.EventId);
+    }
+
     /// <summary>Sends a Command, and gives up on the one delivery of its event.</summary>
     private static async Task GiveUpAsync(TestApp app, string provider, string id, TestClock clock)
     {
@@ -198,7 +222,7 @@ public sealed class OutboxProviderTests
                     dispatcher.WithEntityFrameworkCore<TestDbContext>();
                     break;
                 case "Dapper":
-                    dispatcher.WithDapper(_ => new SqliteConnection(connectionString));
+                    dispatcher.WithDapper(_ => new SqliteConnection(connectionString)).WithDapperInboxTable();
                     break;
                 default:
                     dispatcher.Services.AddSingleton(NHibernateSetup.CreateSessionFactory(connectionString));

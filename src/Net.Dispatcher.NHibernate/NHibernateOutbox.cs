@@ -50,6 +50,55 @@ public static class OutboxConfigurationExtensions
         configuration.AddMapping(mapper.CompileMappingFor([typeof(NHibernateOutboxRow)]));
         return configuration;
     }
+
+    /// <summary>
+    /// Maps the inbox, next to the outbox: only for an app that gets its events from a message broker, such as with
+    /// WithRabbitMq. It lets the Dispatcher recognize an event that the broker brings again after its handler ran. Call it
+    /// before <c>BuildSessionFactory</c>, and create the table with the script in the README, or with SchemaUpdate.
+    /// </summary>
+    /// <param name="configuration">The app's NHibernate configuration.</param>
+    /// <param name="table">The name of the table.</param>
+    /// <returns><paramref name="configuration"/>.</returns>
+    public static Configuration AddDispatcherInbox(this Configuration configuration, string table = "DispatcherInbox")
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentException.ThrowIfNullOrWhiteSpace(table);
+
+        var mapper = new ModelMapper();
+        mapper.Class<NHibernateInboxRow>(map =>
+        {
+            map.Table(table);
+            map.Lazy(false);
+            map.ComposedId(id =>
+            {
+                id.Property(row => row.EventId);
+                id.Property(row => row.Handler, property => property.Length(400));
+            });
+            map.Property(row => row.ReceivedAt, property =>
+            {
+                property.NotNullable(true);
+                property.Index($"IX_{table}_ReceivedAt");
+            });
+        });
+        configuration.AddMapping(mapper.CompileMappingFor([typeof(NHibernateInboxRow)]));
+        return configuration;
+    }
+}
+
+/// <summary>A row of the inbox: an event that a broker brought for a handler. NHibernate compares rows by their composite key.</summary>
+internal sealed class NHibernateInboxRow : IEquatable<NHibernateInboxRow>
+{
+    public Guid EventId { get; set; }
+
+    public string Handler { get; set; } = "";
+
+    public DateTime ReceivedAt { get; set; }
+
+    public bool Equals(NHibernateInboxRow? other) => other is not null && other.EventId == EventId && other.Handler == Handler;
+
+    public override bool Equals(object? obj) => Equals(obj as NHibernateInboxRow);
+
+    public override int GetHashCode() => HashCode.Combine(EventId, Handler);
 }
 
 /// <summary>A row of the outbox as NHibernate maps it: <see cref="OutboxMessage"/> is a record without setters.</summary>
@@ -112,6 +161,9 @@ internal sealed class NHibernateOutboxRow
 internal sealed class NHibernateOutbox(ISession session) : IOutbox
 {
     private static readonly string row = typeof(NHibernateOutboxRow).FullName!;
+    private static readonly string inboxRow = typeof(NHibernateInboxRow).FullName!;
+
+    public bool RemembersReceived => session.SessionFactory.GetClassMetadata(typeof(NHibernateInboxRow)) is not null;
 
     public async Task AddAsync(IReadOnlyList<OutboxMessage> messages, CancellationToken cancellationToken)
     {
@@ -123,6 +175,34 @@ internal sealed class NHibernateOutbox(ISession session) : IOutbox
 
     public Task<bool> ContainsAsync(Guid eventId, string handler, CancellationToken cancellationToken) =>
         session.Query<NHibernateOutboxRow>().AnyAsync(message => message.EventId == eventId && message.Handler == handler, cancellationToken);
+
+    public async Task<bool> ReceiveAsync(OutboxMessage message, CancellationToken cancellationToken)
+    {
+        var (eventId, handler) = (message.EventId, message.Handler!);
+        if (RemembersReceived)
+        {
+            // When two copies arrive at the same time, the key lets one of them commit; the broker brings the other again.
+            if (await session.Query<NHibernateInboxRow>().AnyAsync(received => received.EventId == eventId && received.Handler == handler, cancellationToken)) return false;
+
+            await session.SaveAsync(new NHibernateInboxRow { EventId = eventId, Handler = handler, ReceivedAt = message.CreatedAt }, cancellationToken);
+        }
+        else if (await ContainsAsync(eventId, handler, cancellationToken))
+        {
+            return false;
+        }
+
+        await AddAsync([message], cancellationToken);
+        return true;
+    }
+
+    public async Task<int> ForgetReceivedAsync(DateTime before, CancellationToken cancellationToken)
+    {
+        if (!RemembersReceived) return 0;
+
+        return await InTransactionAsync(() => session.CreateQuery($"delete from {inboxRow} where ReceivedAt < :before")
+            .SetParameter("before", before, NHibernateUtil.DateTime)
+            .ExecuteUpdateAsync(cancellationToken), cancellationToken);
+    }
 
     public Task<IReadOnlyList<OutboxMessage>> ClaimAsync(int count, DateTime now, DateTime lockedUntil, CancellationToken cancellationToken) =>
         InTransactionAsync<IReadOnlyList<OutboxMessage>>(async () =>

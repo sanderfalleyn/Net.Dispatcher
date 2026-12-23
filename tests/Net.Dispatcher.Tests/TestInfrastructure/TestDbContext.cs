@@ -4,7 +4,7 @@ namespace Net.Dispatcher.Tests.TestInfrastructure;
 
 /// <summary>
 /// The app's DbContext in the tests. It creates the database: Probes for the EF Core tests, Notes for the Dapper and
-/// NHibernate tests, which also look at it through this DbContext, and the outbox of the events for every provider.
+/// NHibernate tests, which also look at it through this DbContext, and the outbox and inbox of the events for every provider.
 /// </summary>
 public sealed class TestDbContext(DbContextOptions<TestDbContext> options) : DbContext(options)
 {
@@ -14,7 +14,7 @@ public sealed class TestDbContext(DbContextOptions<TestDbContext> options) : DbC
 
     public DbSet<OutboxMessage> Outbox => Set<OutboxMessage>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddDispatcherOutbox();
+    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddDispatcherOutbox().AddDispatcherInbox();
 }
 
 public sealed record Probe(Guid Id);

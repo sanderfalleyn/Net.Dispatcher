@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Net.Dispatcher;
 
 /// <summary>Something that happened in a Command, such as "TodoCompleted": a Handler raises it through <see cref="IEvents"/>.</summary>
@@ -16,6 +18,33 @@ public interface IEvents
     /// WithEvents was not called, the Request only reads, or events raise each other deeper than <see cref="EventOptions.MaxDepth"/>.
     /// </exception>
     void Raise(IEvent @event);
+
+    /// <summary>
+    /// Raises <paramref name="event"/> like <see cref="Raise(IEvent)"/>, and delivers it only after <paramref name="after"/>
+    /// has passed, such as a reminder a day later. It waits in the outbox, so it survives a restart, and arrives at most
+    /// <see cref="EventOptions.PollingInterval"/> late. It cannot be taken back: let its handler check whether it still matters.
+    /// </summary>
+    /// <param name="event">What happened.</param>
+    /// <param name="after">How long to wait, from now.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="after"/> is negative, or too long for a date.</exception>
+    /// <exception cref="InvalidOperationException">As for <see cref="Raise(IEvent)"/>.</exception>
+    /// <exception cref="NotSupportedException">An implementation of your own, such as a fake in a test, does not have this method.</exception>
+    void Raise(IEvent @event, TimeSpan after) => throw new NotSupportedException($"{GetType().Name} does not implement {nameof(IEvents)}.{nameof(Raise)} with a delay.");
+}
+
+/// <summary>The event that an <see cref="IEventHandler{TEvent}"/> handles: inject it into the handler.</summary>
+public interface ICurrentEvent
+{
+    /// <summary>
+    /// The id of the event: the same for every attempt, for every handler, and in every app that a message broker brings it
+    /// to. Pass it on, with the name of the handler, where work outside the database must not happen twice.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No event handler runs.</exception>
+    Guid Id { get; }
+
+    /// <summary>Which attempt this is: 1 for the first, at most <see cref="EventOptions.MaxAttempts"/>.</summary>
+    /// <exception cref="InvalidOperationException">No event handler runs.</exception>
+    int Attempt { get; }
 }
 
 /// <summary>
@@ -136,6 +165,34 @@ public interface IOutbox
     Task FailAsync(Guid id, string error, DateTime? nextAttemptAt, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Whether <see cref="ReceiveAsync"/> also recognizes an event whose handler has run already, which takes a table of
+    /// its own, the inbox. Default false.
+    /// </summary>
+    bool RemembersReceived => false;
+
+    /// <summary>
+    /// Adds the row of an event that a message broker brought, in the transaction that runs, unless its handler received the
+    /// event before. By default it recognizes an event only while its row waits: see <see cref="ContainsAsync"/>.
+    /// </summary>
+    /// <param name="message">The row; its <see cref="OutboxMessage.Handler"/> is not null.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>False when the handler received the event before, and nothing was added.</returns>
+    async Task<bool> ReceiveAsync(OutboxMessage message, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        if (await ContainsAsync(message.EventId, message.Handler!, cancellationToken)) return false;
+
+        await AddAsync([message], cancellationToken);
+        return true;
+    }
+
+    /// <summary>Forgets which events were received before <paramref name="before"/>: a duplicate of them would run its handler again.</summary>
+    /// <param name="before">The time, in UTC.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>How many were forgotten; 0 for an outbox that does not remember them.</returns>
+    Task<int> ForgetReceivedAsync(DateTime before, CancellationToken cancellationToken) => Task.FromResult(0);
+
+    /// <summary>
     /// Counts the rows, for the health check of AddDispatcherOutbox. An outbox of your own needs it only for that check:
     /// without it, this throws.
     /// </summary>
@@ -181,7 +238,7 @@ public interface IOutbox
 }
 
 /// <summary>How many rows the outbox holds, and since when they are due.</summary>
-/// <param name="Waiting">How many rows wait for a delivery, those that run right now and those that are tried again later included.</param>
+/// <param name="Waiting">How many rows wait for a delivery, those that run right now, are tried again later or were raised with a delay included.</param>
 /// <param name="NextAttemptAt">When the first of them is due, in UTC: in the past when it is late; null when none waits.</param>
 /// <param name="GivenUp">On how many rows the Dispatcher gave up.</param>
 public sealed record OutboxStatus(int Waiting, DateTime? NextAttemptAt, int GivenUp);
@@ -239,7 +296,10 @@ public interface IEventReceiver
     /// <summary>The app's event handlers, each with the names of the events it handles: the broker brings those events to it.</summary>
     IReadOnlyList<EventSubscription> Subscriptions { get; }
 
-    /// <summary>Stores <paramref name="envelope"/> for <paramref name="handler"/>, unless it is stored already.</summary>
+    /// <summary>
+    /// Stores <paramref name="envelope"/> for <paramref name="handler"/>, unless the handler received it before: a broker may
+    /// bring an event twice. See <see cref="EventOptions.RememberReceivedFor"/>.
+    /// </summary>
     /// <param name="envelope">The event.</param>
     /// <param name="handler">The name of the handler: see <see cref="EventNames.Of"/>.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
@@ -268,6 +328,19 @@ public sealed class EventOptions
     /// <summary>How deep events may raise each other through their handlers, as a guard against a loop; default 10.</summary>
     public int MaxDepth { get; set; } = 10;
 
+    /// <summary>
+    /// How long to remember which events a message broker brought, so one that it brings again does not run its handler
+    /// again; default 7 days. It takes the inbox, a table that you add next to the outbox: without it, an event is only
+    /// recognized while it waits in the outbox.
+    /// </summary>
+    public TimeSpan RememberReceivedFor { get; set; } = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// How events are written as JSON, and read back; default the defaults of System.Text.Json. The rows that wait in the
+    /// outbox, and the other apps on a message broker, must understand it too.
+    /// </summary>
+    public JsonSerializerOptions SerializerOptions { get; set; } = JsonSerializerOptions.Default;
+
     internal void CopyFrom(EventOptions other)
     {
         PollingInterval = other.PollingInterval;
@@ -276,6 +349,8 @@ public sealed class EventOptions
         LockDuration = other.LockDuration;
         RetryDelay = other.RetryDelay;
         MaxDepth = other.MaxDepth;
+        RememberReceivedFor = other.RememberReceivedFor;
+        SerializerOptions = other.SerializerOptions;
     }
 }
 

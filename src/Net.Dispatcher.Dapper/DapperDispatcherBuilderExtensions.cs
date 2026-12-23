@@ -29,6 +29,7 @@ public static partial class DapperDispatcherBuilderExtensions
 
         builder.Services.AddScoped(services => new DbSession(createConnection(services)));
         builder.Services.TryAddSingleton(new DapperOutboxTable(DapperOutboxTable.DefaultName));
+        builder.Services.TryAddSingleton(new DapperInboxTable(Name: null));
         return builder.WithTransactions<DapperTransactions>().WithOutbox<DapperOutbox>();
     }
 
@@ -40,13 +41,34 @@ public static partial class DapperDispatcherBuilderExtensions
     public static DispatcherBuilder WithDapperOutboxTable(this DispatcherBuilder builder, string table)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(table);
-
-        // The name goes into the SQL as it is.
-        if (!TableName().IsMatch(table)) throw new ArgumentException($"'{table}' is not a plain table name: use letters, digits and underscores, with an optional schema, such as dispatcher.Outbox.", nameof(table));
+        ThrowIfNoTableName(table);
 
         builder.Services.Replace(ServiceDescriptor.Singleton(new DapperOutboxTable(table)));
         return builder;
+    }
+
+    /// <summary>
+    /// Remembers in <paramref name="table"/> which events a message broker brought, such as with WithRabbitMq, so an event
+    /// that it brings again after its handler ran is skipped. Create the table with the script in the README first.
+    /// </summary>
+    /// <param name="builder">What AddDispatcher returned.</param>
+    /// <param name="table">The name of the table, such as <c>dispatcher.Inbox</c>: letters, digits and underscores, with an optional schema.</param>
+    /// <returns><paramref name="builder"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="table"/> is not a plain table name.</exception>
+    public static DispatcherBuilder WithDapperInboxTable(this DispatcherBuilder builder, string table = "DispatcherInbox")
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ThrowIfNoTableName(table);
+
+        builder.Services.Replace(ServiceDescriptor.Singleton(new DapperInboxTable(table)));
+        return builder;
+    }
+
+    // The name goes into the SQL as it is.
+    private static void ThrowIfNoTableName(string table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        if (!TableName().IsMatch(table)) throw new ArgumentException($"'{table}' is not a plain table name: use letters, digits and underscores, with an optional schema, such as dispatcher.Outbox.", nameof(table));
     }
 
     [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$", RegexOptions.CultureInvariant)]
