@@ -112,6 +112,15 @@ public static class DispatcherServiceCollectionExtensions
         services.AddSingleton<IdempotencyOptions>();
         services.AddScoped<IdempotencyContext>();
         services.AddScoped<IIdempotencyStore, NoIdempotencyStore>();
+
+        // Caching: inert until a Request implements ICachedRequest.
+        services.AddScoped<CachedResponses>();
+        services.AddScoped<ICachedResponses>(provider => provider.GetRequiredService<CachedResponses>());
+        if (candidates.Exists(typeof(ICachedRequest).IsAssignableFrom))
+        {
+            services.AddHostedService<CacheCheck>();
+        }
+
         services.AddSingleton(new DispatcherMode(options.UsesRequestScope, AttributesAuthorize: options.AuthorizationProvider is null));
 
         // Pipeline steps, outermost first: the built-in ones, then the app's own.
@@ -119,6 +128,7 @@ public static class DispatcherServiceCollectionExtensions
         services.AddScoped(typeof(IPipelineStep<,>), typeof(AuthorizationStep<,>));
         services.AddScoped(typeof(IPipelineStep<,>), typeof(RepeatedCommandStep<,>));
         services.AddScoped(typeof(IPipelineStep<,>), typeof(ValidationStep<,>));
+        services.AddScoped(typeof(IPipelineStep<,>), typeof(CachingStep<,>));
         services.AddScoped(typeof(IPipelineStep<,>), typeof(TransactionStep<,>));
         services.AddScoped(typeof(IPipelineStep<,>), typeof(HandledCommandStep<,>));
         foreach (var step in options.Steps)

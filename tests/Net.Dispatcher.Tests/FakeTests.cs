@@ -97,6 +97,17 @@ public sealed class FakeTests
     }
 
     [Fact]
+    public void Forgotten_tags_are_kept()
+    {
+        var responses = new FakeCachedResponses();
+
+        responses.Forget("todos", "todo:5");
+        responses.Forget("lists");
+
+        responses.Forgotten.Should().Equal("todos", "todo:5", "lists");
+    }
+
+    [Fact]
     public void A_user_is_anonymous_or_signed_in_with_roles()
     {
         var admin = FakeCurrentUser.SignedIn("user-1", "Admin");

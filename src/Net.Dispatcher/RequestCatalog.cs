@@ -52,6 +52,11 @@ internal static class RequestCatalog
                 problems.Add($"{name} implements IIdempotentCommand, but is not a Command: a Request that only reads can be repeated anyway.");
             }
 
+            if (shape.IsCommand && typeof(ICachedRequest).IsAssignableFrom(requestType))
+            {
+                problems.Add($"{name} implements ICachedRequest, but is a Command: only the Response of a Request that reads can be cached.");
+            }
+
             if (attributesAuthorize && AuthorizationRules.Of(requestType) is { IsDeclared: false })
             {
                 problems.Add($"{name} has neither [Authorize] nor [AllowAnonymous]; every Request states who may send it.");

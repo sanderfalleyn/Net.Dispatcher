@@ -15,7 +15,7 @@
     <MeziantouAnalysisMode>None</MeziantouAnalysisMode>
 
     <!-- The next version. A release takes its version from its git tag instead (.github/workflows/ci.yml). -->
-    <VersionPrefix>0.10.0</VersionPrefix>
+    <VersionPrefix>0.11.0</VersionPrefix>
 
     <!-- On GitHub Actions: a reproducible build whose symbols point to the sources on GitHub (Source Link). -->
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>

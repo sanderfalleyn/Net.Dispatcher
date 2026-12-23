@@ -1,1 +1,5 @@
 #nullable enable
+Net.Dispatcher.Testing.FakeCachedResponses
+Net.Dispatcher.Testing.FakeCachedResponses.FakeCachedResponses() -> void
+Net.Dispatcher.Testing.FakeCachedResponses.Forget(params System.Collections.Generic.IEnumerable<string!>! tags) -> void
+Net.Dispatcher.Testing.FakeCachedResponses.Forgotten.get -> System.Collections.Generic.IReadOnlyList<string!>!

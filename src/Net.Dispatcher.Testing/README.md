@@ -48,6 +48,6 @@ await handler.HandleAsync(new CompleteTodo.Command(1), CancellationToken.None);
 Assert.Equal(new TodoCompleted(1), Assert.Single(events.RaisedOf<TodoCompleted>()));
 ```
 
-`Raised` also holds the delay of each event. To test a Feature with its validators, its authorization and its transaction, send its Request through the real Dispatcher instead.
+`Raised` also holds the delay of each event. `FakeCachedResponses` keeps the tags that a Handler forgets. To test a Feature with its validators, its authorization and its transaction, send its Request through the real Dispatcher instead.
 
 It depends only on Net.Dispatcher. More in the [Net.Dispatcher README](https://github.com/sanderfalleyn/Net.Dispatcher#readme).

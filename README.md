@@ -641,6 +641,51 @@ CREATE TABLE DispatcherHandledCommands (
 CREATE INDEX IX_DispatcherHandledCommands_HandledAt ON DispatcherHandledCommands (HandledAt);
 ```
 
+## Caching
+
+A Request that only reads can keep its Response in the `HybridCache` of .NET: in memory, and in Redis or another `IDistributedCache` when the app has one. While it is there, the same Request gets it without a Handler or a database.
+
+```shell
+dotnet add package Microsoft.Extensions.Caching.Hybrid
+```
+
+```csharp
+builder.Services.AddHybridCache();
+```
+
+```csharp
+[Authorize]
+public sealed record Request(int ListId) : IRequest<Response>, ICachedRequest
+{
+    TimeSpan ICachedRequest.CacheFor => TimeSpan.FromMinutes(5);
+    IEnumerable<string> ICachedRequest.CacheTags => ["todos", $"list:{ListId}"];
+}
+```
+
+A Command that changes the data says so in its Handler, and the next Request reads it again:
+
+```csharp
+public sealed class Handler(AppDbContext db, ICachedResponses cachedResponses) : ICommandHandler<Command>
+{
+    public async Task HandleAsync(Command command, CancellationToken cancellationToken)
+    {
+        var todo = await db.Todos.SingleAsync(todo => todo.Id == command.Id, cancellationToken);
+        todo.Complete();
+        cachedResponses.Forget($"list:{todo.ListId}");
+    }
+}
+```
+
+- Every user has Responses of their own, and so has every culture. When the Response is the same for everyone, let the users share it with `bool ICachedRequest.IsSameForEveryUser => true;`. Do that only for a Handler that does not look at the user in any way, not even through a query filter of the `DbContext`.
+- Users are told apart by `ICurrentUser.Id`. For someone who signed in but has no such claim, nothing is cached.
+- Authorization and validation run every time. Your own [pipeline steps](#the-pipeline) and the Handler run only when the Response is not cached.
+- When a claim or role of a user changes, their cached Responses stay until they expire. The Dispatcher does check whether they may still send the Request.
+- `Forget` works after the commit, so no other Request caches the old data again. An event handler calls `RemoveByTagAsync` of the `HybridCache` itself.
+- With several servers, `Forget` reaches the memory of the server it runs on and the distributed cache, but not the memory of the other servers: keep `CacheFor` short there, or set `LocalCacheExpiration` in the `DefaultEntryOptions` of `AddHybridCache`.
+- A Request is recognized by its JSON: whatever its Response depends on must be in there, so no property with `[JsonIgnore]`, and no property whose type is a base class of what it holds. The Response must be readable and writable as JSON.
+- Of several equal Requests at the same time, one runs its Handler, and the others wait for its Response. A failure is not cached.
+- A new build does not use the Responses that an older one cached.
+
 ## Rules
 
 - **Every Request states its authorization.** A Request without `[Authorize]` or `[AllowAnonymous]` stops the app at startup. A missing attribute never quietly means "allowed". With a provider of your own, that provider decides for every Request instead.
@@ -733,8 +778,9 @@ Every Request runs through these steps, outermost first:
 2. **Authorization**: the provider, by default the `[Authorize]` policies and roles or `[AllowAnonymous]`, then every `IRequestAuthorizer<TRequest>`.
 3. **Idempotency**: a Command that was [handled before](#a-command-that-arrives-twice) with the same key ends here, with its stored Response.
 4. **Validation**: every `IRequestValidator<TRequest>`, FluentValidation Validators included, and every `IValidationProvider`.
-5. **Transaction**: for a Command, through the provider you chose; its events, and its idempotency key, are stored in that transaction.
-6. Your own steps, in the order you add them.
+5. **Caching**: a Request whose Response is [cached](#caching) ends here. After a Command, the Responses it changed are forgotten.
+6. **Transaction**: for a Command, through the provider you chose; its events, and its idempotency key, are stored in that transaction.
+7. Your own steps, in the order you add them.
 
 A step of your own implements `IPipelineStep<TRequest, TResponse>` as an open generic class:
 
@@ -768,7 +814,7 @@ builder.Services.AddOpenTelemetry()
     .WithMetrics(metrics => metrics.AddMeter(DispatcherTelemetry.MeterName));
 ```
 
-- **A Request** gets a span named after it, such as `CompleteTodo.Command`, with `dispatcher.request.kind` (`command` or `query`) and `dispatcher.outcome`: `success`, `invalid`, `forbidden`, `not_found`, `conflict` or `failed`. Only a failure marks the span as an error, with its exception and `error.type`: a rejection is an answer to the user.
+- **A Request** gets a span named after it, such as `CompleteTodo.Command`, with `dispatcher.request.kind` (`command` or `query`) and `dispatcher.outcome`: `success`, `invalid`, `forbidden`, `not_found`, `conflict` or `failed`. Only a failure marks the span as an error, with its exception and `error.type`: a rejection is an answer to the user. For a Request that is cached, `dispatcher.request.cached` says whether its Response came from the cache.
 - **An event** carries the trace in which it was raised: the outbox stores it in the column `TraceParent`, and a message broker in the header or property `traceparent`. The span of each handler, named after the handler's type, is a child of the span that raised the event, also when it runs later, after a retry, or in another app. With a message broker, a `publish` span and a `receive` span come in between, with the OpenTelemetry messaging tags.
 - **The histograms**, in seconds: `dispatcher.request.duration` by Request, kind and outcome; `dispatcher.event.delivery.duration` by event, destination (the handler, or `publisher`) and outcome (`success`, `retry`, `gave_up` or `delivered_elsewhere`); and `dispatcher.event.delivery.delay`, how long an event waited in the outbox before an attempt to deliver it began, the delay it was raised with included.
 
@@ -787,7 +833,7 @@ dispatcher.Invalidate<CreateTodo.Command>(new ValidationError("Title", "Title is
 Assert.Equal(new CompleteTodo.Command(1), Assert.Single(dispatcher.SentOf<CompleteTodo.Command>()));
 ```
 
-`FakeEvents` and `FakeCurrentUser` are for the test of a Handler on its own. To test a Feature with its validators, its authorization and its transaction, send its Request through the real Dispatcher. More in the [readme of the package](src/Net.Dispatcher.Testing/README.md).
+`FakeEvents`, `FakeCachedResponses` and `FakeCurrentUser` are for the test of a Handler on its own. To test a Feature with its validators, its authorization and its transaction, send its Request through the real Dispatcher. More in the [readme of the package](src/Net.Dispatcher.Testing/README.md).
 
 ## Upgrading from 0.7
 

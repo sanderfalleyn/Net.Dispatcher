@@ -34,6 +34,7 @@ internal static class Telemetry
     public const string RequestName = "dispatcher.request.name";
     public const string RequestKind = "dispatcher.request.kind";
     public const string Outcome = "dispatcher.outcome";
+    public const string Cached = "dispatcher.request.cached";
     public const string EventName = "dispatcher.event.name";
     public const string EventId = "dispatcher.event.id";
     public const string EventHandler = "dispatcher.event.handler";

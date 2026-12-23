@@ -1,1 +1,7 @@
 #nullable enable
+Net.Dispatcher.ICachedRequest
+Net.Dispatcher.ICachedRequest.CacheFor.get -> System.TimeSpan
+Net.Dispatcher.ICachedRequest.CacheTags.get -> System.Collections.Generic.IEnumerable<string!>!
+Net.Dispatcher.ICachedRequest.IsSameForEveryUser.get -> bool
+Net.Dispatcher.ICachedResponses
+Net.Dispatcher.ICachedResponses.Forget(params System.Collections.Generic.IEnumerable<string!>! tags) -> void
