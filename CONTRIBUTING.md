@@ -33,11 +33,13 @@ src/Net.Dispatcher.NHibernate/             WithNHibernate, and its outbox
 src/Net.Dispatcher.FluentValidation/       WithFluentValidation
 src/Net.Dispatcher.RabbitMQ/               WithRabbitMq: events through RabbitMQ
 src/Net.Dispatcher.AzureServiceBus/        WithAzureServiceBus: events through Azure Service Bus
+src/Net.Dispatcher.Testing/                fakes for the tests of an app
+src/Net.Dispatcher.Analyzers/              the rules DISP001 and on, for the editor; AnalyzerReleases.*.md lists them
   README.md                                each package's readme on nuget.org; the core's is the README of the repository
   PublicAPI.Shipped.txt                    each package's public API of the released versions
   PublicAPI.Unshipped.txt                  public API changed since the last release
 tests/Net.Dispatcher.Tests/                tests of every package, and of the analyzers
-build/Net.Dispatcher.Analyzers/            CG0001 and CG0002, the rules .editorconfig cannot express
+build/Net.Dispatcher.CodingRules/            CG0001 and CG0002, the rules .editorconfig cannot express
 .github/workflows/ci.yml                   build, test against a RabbitMQ service container, pack; a v* tag publishes every package to nuget.org
 .github/scripts/annotate-failed-tests.sh   shows every failed test of a run as an annotation, which needs no sign-in
 ```

@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
-namespace Net.Dispatcher.Analyzers;
+namespace Net.Dispatcher.CodingRules;
 
 /// <summary>
 /// <c>var</c> for a local whose initializer is a lambda, an anonymous method or a method group, whenever <c>var</c>

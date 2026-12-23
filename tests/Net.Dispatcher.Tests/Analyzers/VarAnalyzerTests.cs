@@ -1,4 +1,4 @@
-using Net.Dispatcher.Analyzers;
+using Net.Dispatcher.CodingRules;
 using Microsoft.CodeAnalysis;
 
 namespace Net.Dispatcher.Tests.Analyzers;

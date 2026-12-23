@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
-namespace Net.Dispatcher.Analyzers;
+namespace Net.Dispatcher.CodingRules;
 
 /// <summary>
 /// Every embedded statement gets braces, except one return, break, continue or throw that follows its if

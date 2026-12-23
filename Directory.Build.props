@@ -15,15 +15,15 @@
     <MeziantouAnalysisMode>None</MeziantouAnalysisMode>
 
     <!-- The next version. A release takes its version from its git tag instead (.github/workflows/ci.yml). -->
-    <VersionPrefix>0.9.0</VersionPrefix>
+    <VersionPrefix>0.10.0</VersionPrefix>
 
     <!-- On GitHub Actions: a reproducible build whose symbols point to the sources on GitHub (Source Link). -->
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <!-- The coding rules that .editorconfig cannot express (CG0001 braces, CG0002 var), checked in every other project. -->
-  <ItemGroup Condition="'$(MSBuildProjectName)' != 'Net.Dispatcher.Analyzers'">
-    <ProjectReference Include="$(MSBuildThisFileDirectory)build/Net.Dispatcher.Analyzers/Net.Dispatcher.Analyzers.csproj"
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'Net.Dispatcher.CodingRules'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)build/Net.Dispatcher.CodingRules/Net.Dispatcher.CodingRules.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false"
                       PrivateAssets="all" />

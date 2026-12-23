@@ -1,15 +1,17 @@
 <Solution>
   <Folder Name="/build/">
-    <Project Path="build/Net.Dispatcher.Analyzers/Net.Dispatcher.Analyzers.csproj" />
+    <Project Path="build/Net.Dispatcher.CodingRules/Net.Dispatcher.CodingRules.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Net.Dispatcher/Net.Dispatcher.csproj" />
+    <Project Path="src/Net.Dispatcher.Analyzers/Net.Dispatcher.Analyzers.csproj" />
     <Project Path="src/Net.Dispatcher.AzureServiceBus/Net.Dispatcher.AzureServiceBus.csproj" />
     <Project Path="src/Net.Dispatcher.Dapper/Net.Dispatcher.Dapper.csproj" />
     <Project Path="src/Net.Dispatcher.EntityFrameworkCore/Net.Dispatcher.EntityFrameworkCore.csproj" />
     <Project Path="src/Net.Dispatcher.FluentValidation/Net.Dispatcher.FluentValidation.csproj" />
     <Project Path="src/Net.Dispatcher.NHibernate/Net.Dispatcher.NHibernate.csproj" />
     <Project Path="src/Net.Dispatcher.RabbitMQ/Net.Dispatcher.RabbitMQ.csproj" />
+    <Project Path="src/Net.Dispatcher.Testing/Net.Dispatcher.Testing.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Net.Dispatcher.Tests/Net.Dispatcher.Tests.csproj" />

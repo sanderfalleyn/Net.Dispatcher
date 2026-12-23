@@ -24,8 +24,10 @@ The app refuses to start when a Request has no Handler, more than one, or no aut
 | `Net.Dispatcher.FluentValidation` | `WithFluentValidation()` | FluentValidation 12 or later |
 | `Net.Dispatcher.RabbitMQ` | `WithRabbitMq(...)`: events through RabbitMQ, to this app and to others | RabbitMQ.Client 7 or later |
 | `Net.Dispatcher.AzureServiceBus` | `WithAzureServiceBus(...)`: the same, through Azure Service Bus | Azure.Messaging.ServiceBus 7.20.1 or later |
+| `Net.Dispatcher.Analyzers` | [Warnings in the editor](#in-the-editor) for what would keep the app from starting | Nothing, and nothing of it ends up in the app |
+| `Net.Dispatcher.Testing` | [Fakes](#testing) of the dispatcher, the events and the user, for tests | Nothing |
 
-Every package brings `Net.Dispatcher` with it. They all need .NET 10.
+Every package but `Net.Dispatcher.Analyzers` brings `Net.Dispatcher` with it. They all need .NET 10.
 
 ## Install
 
@@ -646,6 +648,23 @@ CREATE INDEX IX_DispatcherHandledCommands_HandledAt ON DispatcherHandledCommands
 - **A Handler does not commit.** It may save when it needs a generated value; that stays inside the transaction, and an exception afterwards still rolls everything back.
 - **An event handler never sends a Request.** It runs after the Command, outside the pipeline: it does its work itself, or through a service.
 
+### In the editor
+
+The Dispatcher checks the first rule, and that every Request has one Handler, when the app starts. With `Net.Dispatcher.Analyzers` you see it while you type, and as a warning in the build:
+
+```shell
+dotnet add package Net.Dispatcher.Analyzers
+```
+
+| Rule | Reports |
+|---|---|
+| `DISP001`, `DISP002` | A Request without a Handler, or with more than one |
+| `DISP003` | A Request without `[Authorize]` or `[AllowAnonymous]` |
+| `DISP004` | A Handler, a validator, an authorizer or an event handler that injects `IDispatcher` |
+| `DISP005` | An event without a handler in the project, as a suggestion |
+
+Its [readme](src/Net.Dispatcher.Analyzers/README.md) explains each of them.
+
 ## Rejected Requests
 
 | Exception | Thrown when |
@@ -754,6 +773,21 @@ builder.Services.AddOpenTelemetry()
 - **The histograms**, in seconds: `dispatcher.request.duration` by Request, kind and outcome; `dispatcher.event.delivery.duration` by event, destination (the handler, or `publisher`) and outcome (`success`, `retry`, `gave_up` or `delivered_elsewhere`); and `dispatcher.event.delivery.delay`, how long an event waited in the outbox before an attempt to deliver it began, the delay it was raised with included.
 
 Like the logs, spans and measurements never hold the contents of a Request or an event.
+
+## Testing
+
+`Net.Dispatcher.Testing` has a dispatcher for the test of a component or an endpoint, with bUnit for example. It answers what the test says, and keeps what was sent:
+
+```csharp
+var dispatcher = context.Services.AddFakeDispatcher();
+dispatcher.Answer((GetTodos.Request request) => new GetTodos.Response([new(1, "Milk")]));
+dispatcher.Invalidate<CreateTodo.Command>(new ValidationError("Title", "Title is required."));
+
+// Render the component and click, then:
+Assert.Equal(new CompleteTodo.Command(1), Assert.Single(dispatcher.SentOf<CompleteTodo.Command>()));
+```
+
+`FakeEvents` and `FakeCurrentUser` are for the test of a Handler on its own. To test a Feature with its validators, its authorization and its transaction, send its Request through the real Dispatcher. More in the [readme of the package](src/Net.Dispatcher.Testing/README.md).
 
 ## Upgrading from 0.7
 

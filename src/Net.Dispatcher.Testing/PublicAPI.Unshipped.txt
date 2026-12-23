@@ -1,0 +1,41 @@
+#nullable enable
+Net.Dispatcher.Testing.FakeCurrentUser
+Net.Dispatcher.Testing.FakeCurrentUser.FakeCurrentUser(System.Security.Claims.ClaimsPrincipal! principal) -> void
+Net.Dispatcher.Testing.FakeCurrentUser.Id.get -> string?
+Net.Dispatcher.Testing.FakeCurrentUser.IsAuthenticated.get -> bool
+Net.Dispatcher.Testing.FakeCurrentUser.Principal.get -> System.Security.Claims.ClaimsPrincipal!
+Net.Dispatcher.Testing.FakeDispatcher
+Net.Dispatcher.Testing.FakeDispatcher.Answer<TRequest, TResponse>(System.Func<TRequest, TResponse>! answer) -> Net.Dispatcher.Testing.FakeDispatcher!
+Net.Dispatcher.Testing.FakeDispatcher.AnswerAsync<TRequest, TResponse>(System.Func<TRequest, System.Threading.Tasks.Task<TResponse>!>! answer) -> Net.Dispatcher.Testing.FakeDispatcher!
+Net.Dispatcher.Testing.FakeDispatcher.FakeDispatcher() -> void
+Net.Dispatcher.Testing.FakeDispatcher.Invalidate<TRequest>(params System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>! found) -> Net.Dispatcher.Testing.FakeDispatcher!
+Net.Dispatcher.Testing.FakeDispatcher.Reject<TRequest>(System.Exception! exception) -> Net.Dispatcher.Testing.FakeDispatcher!
+Net.Dispatcher.Testing.FakeDispatcher.SendAsync(Net.Dispatcher.ICommand! command, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Net.Dispatcher.Testing.FakeDispatcher.SendAsync<TResponse>(Net.Dispatcher.IRequest<TResponse>! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TResponse>!
+Net.Dispatcher.Testing.FakeDispatcher.Sent.get -> System.Collections.Generic.IReadOnlyList<object!>!
+Net.Dispatcher.Testing.FakeDispatcher.SentOf<TRequest>() -> System.Collections.Generic.IReadOnlyList<TRequest>!
+Net.Dispatcher.Testing.FakeDispatcher.ValidateAsync(object! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>!>!
+Net.Dispatcher.Testing.FakeDispatcherServiceCollectionExtensions
+Net.Dispatcher.Testing.FakeEvents
+Net.Dispatcher.Testing.FakeEvents.FakeEvents() -> void
+Net.Dispatcher.Testing.FakeEvents.Raise(Net.Dispatcher.IEvent! event) -> void
+Net.Dispatcher.Testing.FakeEvents.Raise(Net.Dispatcher.IEvent! event, System.TimeSpan after) -> void
+Net.Dispatcher.Testing.FakeEvents.Raised.get -> System.Collections.Generic.IReadOnlyList<Net.Dispatcher.Testing.RaisedEvent!>!
+Net.Dispatcher.Testing.FakeEvents.RaisedOf<TEvent>() -> System.Collections.Generic.IReadOnlyList<TEvent>!
+Net.Dispatcher.Testing.RaisedEvent
+Net.Dispatcher.Testing.RaisedEvent.<Clone>$() -> Net.Dispatcher.Testing.RaisedEvent!
+Net.Dispatcher.Testing.RaisedEvent.After.get -> System.TimeSpan
+Net.Dispatcher.Testing.RaisedEvent.After.init -> void
+Net.Dispatcher.Testing.RaisedEvent.Deconstruct(out Net.Dispatcher.IEvent! Event, out System.TimeSpan After) -> void
+Net.Dispatcher.Testing.RaisedEvent.Equals(Net.Dispatcher.Testing.RaisedEvent? other) -> bool
+Net.Dispatcher.Testing.RaisedEvent.Event.get -> Net.Dispatcher.IEvent!
+Net.Dispatcher.Testing.RaisedEvent.Event.init -> void
+Net.Dispatcher.Testing.RaisedEvent.RaisedEvent(Net.Dispatcher.IEvent! Event, System.TimeSpan After) -> void
+override Net.Dispatcher.Testing.RaisedEvent.Equals(object? obj) -> bool
+override Net.Dispatcher.Testing.RaisedEvent.GetHashCode() -> int
+override Net.Dispatcher.Testing.RaisedEvent.ToString() -> string!
+static Net.Dispatcher.Testing.FakeCurrentUser.Anonymous.get -> Net.Dispatcher.Testing.FakeCurrentUser!
+static Net.Dispatcher.Testing.FakeCurrentUser.SignedIn(string! id, params System.Collections.Generic.IEnumerable<string!>! roles) -> Net.Dispatcher.Testing.FakeCurrentUser!
+static Net.Dispatcher.Testing.FakeDispatcherServiceCollectionExtensions.AddFakeDispatcher(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Net.Dispatcher.Testing.FakeDispatcher!
+static Net.Dispatcher.Testing.RaisedEvent.operator !=(Net.Dispatcher.Testing.RaisedEvent? left, Net.Dispatcher.Testing.RaisedEvent? right) -> bool
+static Net.Dispatcher.Testing.RaisedEvent.operator ==(Net.Dispatcher.Testing.RaisedEvent? left, Net.Dispatcher.Testing.RaisedEvent? right) -> bool

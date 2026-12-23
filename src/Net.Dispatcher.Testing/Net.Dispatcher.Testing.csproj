@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Net.Dispatcher.Testing</PackageId>
+    <Description>Fakes for the tests of an app with Net.Dispatcher: a dispatcher that answers what the test says, for components and endpoints, and events and a user for the tests of a Handler. For any test framework, and for bUnit.</Description>
+    <PackageTags>dispatcher;testing;bunit;fake;mock</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Net.Dispatcher/Net.Dispatcher.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>

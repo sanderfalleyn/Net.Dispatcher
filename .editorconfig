@@ -38,7 +38,7 @@ csharp_style_var_when_type_is_apparent = true:error
 csharp_style_var_elsewhere = true:error
 dotnet_diagnostic.IDE0007.severity = error
 dotnet_diagnostic.IDE0008.severity = none
-# IDE0007 skips lambdas and method groups (`var next = () => ...;`); CG0002 from build/Net.Dispatcher.Analyzers covers them.
+# IDE0007 skips lambdas and method groups (`var next = () => ...;`); CG0002 from build/Net.Dispatcher.CodingRules covers them.
 dotnet_diagnostic.CG0002.severity = error
 
 # Pattern matching
@@ -58,7 +58,7 @@ dotnet_diagnostic.IDE0170.severity = error
 dotnet_diagnostic.IDE0260.severity = error
 
 # Braces everywhere, except one return, break, continue or throw on the line of its if: `if (x is null) return;`
-# CG0001 comes from build/Net.Dispatcher.Analyzers, because IDE0011 cannot make that exception.
+# CG0001 comes from build/Net.Dispatcher.CodingRules, because IDE0011 cannot make that exception.
 # IDE0011 (multi-line bodies) stays on for its quick fix "Add braces".
 dotnet_diagnostic.CG0001.severity = error
 csharp_prefer_braces = when_multiline:error

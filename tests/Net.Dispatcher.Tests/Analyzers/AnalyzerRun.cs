@@ -14,13 +14,17 @@ internal static class AnalyzerRun
         MetadataReference.CreateFromFile(typeof(System.Linq.Expressions.Expression).Assembly.Location),
     ];
 
-    public static async Task<IReadOnlyList<Diagnostic>> DiagnosticsAsync(DiagnosticAnalyzer analyzer, string source)
+    /// <summary>Everything this test runs with: .NET, ASP.NET Core and Net.Dispatcher.</summary>
+    public static IReadOnlyList<MetadataReference> AllReferences { get; } =
+        [.. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(path => MetadataReference.CreateFromFile(path))];
+
+    public static async Task<IReadOnlyList<Diagnostic>> DiagnosticsAsync(DiagnosticAnalyzer analyzer, string source, IReadOnlyList<MetadataReference>? with = null)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var compilation = CSharpCompilation.Create(
             "Probe",
             [CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken)],
-            references,
+            with ?? references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         // Code that does not compile would make a rule pass for the wrong reason.
