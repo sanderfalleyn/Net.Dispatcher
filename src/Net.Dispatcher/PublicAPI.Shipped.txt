@@ -1,12 +1,17 @@
 #nullable enable
+Net.Dispatcher.ConflictException
+Net.Dispatcher.ConflictException.ConflictException(string! message = "The data was changed in the meantime.", System.Exception? innerException = null) -> void
 Net.Dispatcher.DispatcherBuilder
 Net.Dispatcher.DispatcherBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Net.Dispatcher.DispatcherBuilder.Types.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
 Net.Dispatcher.DispatcherBuilder.WithEventPublisher<TPublisher>() -> Net.Dispatcher.DispatcherBuilder!
 Net.Dispatcher.DispatcherBuilder.WithEvents(System.Action<Net.Dispatcher.EventOptions!>? configure = null) -> Net.Dispatcher.DispatcherBuilder!
+Net.Dispatcher.DispatcherBuilder.WithIdempotency(System.Action<Net.Dispatcher.IdempotencyOptions!>? configure = null) -> Net.Dispatcher.DispatcherBuilder!
+Net.Dispatcher.DispatcherBuilder.WithIdempotencyStore<TStore>() -> Net.Dispatcher.DispatcherBuilder!
 Net.Dispatcher.DispatcherBuilder.WithOutbox<TOutbox>() -> Net.Dispatcher.DispatcherBuilder!
 Net.Dispatcher.DispatcherBuilder.WithTransactions<TProvider>() -> Net.Dispatcher.DispatcherBuilder!
 Net.Dispatcher.DispatcherBuilder.WithValidation<TProvider>() -> Net.Dispatcher.DispatcherBuilder!
+Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions
 Net.Dispatcher.DispatcherHealthChecksBuilderExtensions
 Net.Dispatcher.DispatcherOptions
 Net.Dispatcher.DispatcherOptions.AddStep(System.Type! stepType) -> Net.Dispatcher.DispatcherOptions!
@@ -81,6 +86,19 @@ Net.Dispatcher.Forms.DispatcherValidation.DispatcherValidation(Net.Dispatcher.ID
 Net.Dispatcher.Forms.DispatcherValidation.Dispose() -> void
 Net.Dispatcher.Forms.DispatcherValidation.SubmitAsync(System.Func<System.Threading.Tasks.Task!>! send) -> System.Threading.Tasks.Task<bool>!
 Net.Dispatcher.Forms.DispatcherValidation.SubmitAsync<TResponse>(System.Func<System.Threading.Tasks.Task<TResponse!>!>! send) -> System.Threading.Tasks.Task<TResponse?>!
+Net.Dispatcher.HandledCommand
+Net.Dispatcher.HandledCommand.<Clone>$() -> Net.Dispatcher.HandledCommand!
+Net.Dispatcher.HandledCommand.Deconstruct(out string! Id, out string! RequestHash, out string? Response, out System.DateTime HandledAt) -> void
+Net.Dispatcher.HandledCommand.Equals(Net.Dispatcher.HandledCommand? other) -> bool
+Net.Dispatcher.HandledCommand.HandledAt.get -> System.DateTime
+Net.Dispatcher.HandledCommand.HandledAt.init -> void
+Net.Dispatcher.HandledCommand.HandledCommand(string! Id, string! RequestHash, string? Response, System.DateTime HandledAt) -> void
+Net.Dispatcher.HandledCommand.Id.get -> string!
+Net.Dispatcher.HandledCommand.Id.init -> void
+Net.Dispatcher.HandledCommand.RequestHash.get -> string!
+Net.Dispatcher.HandledCommand.RequestHash.init -> void
+Net.Dispatcher.HandledCommand.Response.get -> string?
+Net.Dispatcher.HandledCommand.Response.init -> void
 Net.Dispatcher.IAuthorizationProvider
 Net.Dispatcher.IAuthorizationProvider.IsAllowedAsync<TRequest>(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 Net.Dispatcher.ICommand
@@ -116,6 +134,12 @@ Net.Dispatcher.IGivenUpEvents.ListAsync(int count = 100, System.Threading.Cancel
 Net.Dispatcher.IGivenUpEvents.RemoveAsync(System.Guid id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Net.Dispatcher.IGivenUpEvents.RetryAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 Net.Dispatcher.IGivenUpEvents.RetryAsync(System.Guid id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Net.Dispatcher.IIdempotencyStore
+Net.Dispatcher.IIdempotencyStore.AddAsync(Net.Dispatcher.HandledCommand! command, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Net.Dispatcher.IIdempotencyStore.FindAsync(string! id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Net.Dispatcher.HandledCommand?>!
+Net.Dispatcher.IIdempotencyStore.ForgetAsync(System.DateTime before, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+Net.Dispatcher.IIdempotentCommand
+Net.Dispatcher.IIdempotentCommand.IdempotencyKey.get -> string?
 Net.Dispatcher.IOutbox
 Net.Dispatcher.IOutbox.AddAsync(System.Collections.Generic.IReadOnlyList<Net.Dispatcher.OutboxMessage!>! messages, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Net.Dispatcher.IOutbox.ClaimAsync(int count, System.DateTime now, System.DateTime lockedUntil, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Net.Dispatcher.OutboxMessage!>!>!
@@ -143,6 +167,10 @@ Net.Dispatcher.ITransactionProvider.RunCommandAsync<TResponse>(System.Func<Syste
 Net.Dispatcher.ITransactionProvider.RunReadAsync<TResponse>(System.Func<System.Threading.Tasks.Task<TResponse>!>! read, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
 Net.Dispatcher.IValidationProvider
 Net.Dispatcher.IValidationProvider.ValidateAsync<TRequest>(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>!>!
+Net.Dispatcher.IdempotencyOptions
+Net.Dispatcher.IdempotencyOptions.IdempotencyOptions() -> void
+Net.Dispatcher.IdempotencyOptions.RememberFor.get -> System.TimeSpan
+Net.Dispatcher.IdempotencyOptions.RememberFor.set -> void
 Net.Dispatcher.InvalidRequestException
 Net.Dispatcher.InvalidRequestException.Errors.get -> System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>!
 Net.Dispatcher.InvalidRequestException.InvalidRequestException(System.Collections.Generic.IReadOnlyList<Net.Dispatcher.ValidationError!>! errors) -> void
@@ -217,6 +245,9 @@ override Net.Dispatcher.EventEnvelope.ToString() -> string!
 override Net.Dispatcher.EventSubscription.Equals(object? obj) -> bool
 override Net.Dispatcher.EventSubscription.GetHashCode() -> int
 override Net.Dispatcher.EventSubscription.ToString() -> string!
+override Net.Dispatcher.HandledCommand.Equals(object? obj) -> bool
+override Net.Dispatcher.HandledCommand.GetHashCode() -> int
+override Net.Dispatcher.HandledCommand.ToString() -> string!
 override Net.Dispatcher.NoResponse.GetHashCode() -> int
 override Net.Dispatcher.OutboxMessage.Equals(object? obj) -> bool
 override Net.Dispatcher.OutboxMessage.GetHashCode() -> int
@@ -227,6 +258,11 @@ override Net.Dispatcher.OutboxStatus.ToString() -> string!
 override Net.Dispatcher.ValidationError.Equals(object? obj) -> bool
 override Net.Dispatcher.ValidationError.GetHashCode() -> int
 override Net.Dispatcher.ValidationError.ToString() -> string!
+static Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions.MapDelete<TCommand>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
+static Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions.MapGet<TRequest>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
+static Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions.MapPatch<TCommand>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
+static Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions.MapPost<TRequest>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
+static Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions.MapPut<TCommand>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
 static Net.Dispatcher.DispatcherHealthChecksBuilderExtensions.AddDispatcherOutbox(this Microsoft.Extensions.DependencyInjection.IHealthChecksBuilder! builder, System.Action<Net.Dispatcher.OutboxHealthOptions!>? configure = null, string! name = "dispatcher-outbox", Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus failureStatus = Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Degraded, System.Collections.Generic.IEnumerable<string!>? tags = null) -> Microsoft.Extensions.DependencyInjection.IHealthChecksBuilder!
 static Net.Dispatcher.DispatcherServiceCollectionExtensions.AddDispatcher(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Reflection.Assembly! assembly, System.Action<Net.Dispatcher.DispatcherOptions!>? configure = null) -> Net.Dispatcher.DispatcherBuilder!
 static Net.Dispatcher.DispatcherServiceCollectionExtensions.AddDispatcherProblemDetails(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
@@ -235,6 +271,8 @@ static Net.Dispatcher.EventEnvelope.operator ==(Net.Dispatcher.EventEnvelope? le
 static Net.Dispatcher.EventNames.Of(System.Type! type) -> string!
 static Net.Dispatcher.EventSubscription.operator !=(Net.Dispatcher.EventSubscription? left, Net.Dispatcher.EventSubscription? right) -> bool
 static Net.Dispatcher.EventSubscription.operator ==(Net.Dispatcher.EventSubscription? left, Net.Dispatcher.EventSubscription? right) -> bool
+static Net.Dispatcher.HandledCommand.operator !=(Net.Dispatcher.HandledCommand? left, Net.Dispatcher.HandledCommand? right) -> bool
+static Net.Dispatcher.HandledCommand.operator ==(Net.Dispatcher.HandledCommand? left, Net.Dispatcher.HandledCommand? right) -> bool
 static Net.Dispatcher.LoggedExceptions.Contains(System.Exception! exception) -> bool
 static Net.Dispatcher.NoResponse.operator !=(Net.Dispatcher.NoResponse left, Net.Dispatcher.NoResponse right) -> bool
 static Net.Dispatcher.NoResponse.operator ==(Net.Dispatcher.NoResponse left, Net.Dispatcher.NoResponse right) -> bool

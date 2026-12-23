@@ -1,5 +1,6 @@
 #nullable enable
 Net.Dispatcher.EntityFrameworkCoreDispatcherBuilderExtensions
+Net.Dispatcher.IdempotencyModelBuilderExtensions
 Net.Dispatcher.InboxEntry
 Net.Dispatcher.InboxEntry.<Clone>$() -> Net.Dispatcher.InboxEntry!
 Net.Dispatcher.InboxEntry.Deconstruct(out System.Guid EventId, out string! Handler, out System.DateTime ReceivedAt) -> void
@@ -16,6 +17,7 @@ override Net.Dispatcher.InboxEntry.Equals(object? obj) -> bool
 override Net.Dispatcher.InboxEntry.GetHashCode() -> int
 override Net.Dispatcher.InboxEntry.ToString() -> string!
 static Net.Dispatcher.EntityFrameworkCoreDispatcherBuilderExtensions.WithEntityFrameworkCore<TDbContext>(this Net.Dispatcher.DispatcherBuilder! builder) -> Net.Dispatcher.DispatcherBuilder!
+static Net.Dispatcher.IdempotencyModelBuilderExtensions.AddDispatcherIdempotency(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder, string! table = "DispatcherHandledCommands") -> Microsoft.EntityFrameworkCore.ModelBuilder!
 static Net.Dispatcher.InboxEntry.operator !=(Net.Dispatcher.InboxEntry? left, Net.Dispatcher.InboxEntry? right) -> bool
 static Net.Dispatcher.InboxEntry.operator ==(Net.Dispatcher.InboxEntry? left, Net.Dispatcher.InboxEntry? right) -> bool
 static Net.Dispatcher.OutboxModelBuilderExtensions.AddDispatcherInbox(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder, string! table = "DispatcherInbox") -> Microsoft.EntityFrameworkCore.ModelBuilder!

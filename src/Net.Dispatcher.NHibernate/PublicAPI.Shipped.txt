@@ -1,6 +1,8 @@
 #nullable enable
+Net.Dispatcher.IdempotencyConfigurationExtensions
 Net.Dispatcher.NHibernateDispatcherBuilderExtensions
 Net.Dispatcher.OutboxConfigurationExtensions
+static Net.Dispatcher.IdempotencyConfigurationExtensions.AddDispatcherIdempotency(this NHibernate.Cfg.Configuration! configuration, string! table = "DispatcherHandledCommands") -> NHibernate.Cfg.Configuration!
 static Net.Dispatcher.NHibernateDispatcherBuilderExtensions.WithNHibernate(this Net.Dispatcher.DispatcherBuilder! builder) -> Net.Dispatcher.DispatcherBuilder!
 static Net.Dispatcher.OutboxConfigurationExtensions.AddDispatcherInbox(this NHibernate.Cfg.Configuration! configuration, string! table = "DispatcherInbox") -> NHibernate.Cfg.Configuration!
 static Net.Dispatcher.OutboxConfigurationExtensions.AddDispatcherOutbox(this NHibernate.Cfg.Configuration! configuration, string! table = "DispatcherOutbox") -> NHibernate.Cfg.Configuration!

@@ -1,3 +1,1 @@
 #nullable enable
-Net.Dispatcher.IdempotencyModelBuilderExtensions
-static Net.Dispatcher.IdempotencyModelBuilderExtensions.AddDispatcherIdempotency(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder, string! table = "DispatcherHandledCommands") -> Microsoft.EntityFrameworkCore.ModelBuilder!
