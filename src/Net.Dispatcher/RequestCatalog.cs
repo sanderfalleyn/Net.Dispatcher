@@ -15,11 +15,12 @@ internal static class RequestCatalog
 
     public static IReadOnlyList<string> FindProblems(IReadOnlyCollection<Type> types, bool attributesAuthorize = true)
     {
-        var handlers = types
+        // By Request: comparing every Request with every Handler would cost a large app more and more of its start.
+        var handlersByRequest = types
             .SelectMany(type => type.GetInterfaces()
                 .Where(contract => contract.IsGenericType && handlerContracts.Contains(contract.GetGenericTypeDefinition()))
                 .Select(contract => (Contract: contract, Implementation: type)))
-            .ToList();
+            .ToLookup(handler => handler.Contract.GetGenericArguments()[0]);
 
         var problems = new List<string>();
         foreach (var requestType in types.Where(RequestShape.IsRequest))
@@ -33,8 +34,9 @@ internal static class RequestCatalog
             }
 
             var expected = shape.HandlerContract(requestType);
+            var handlers = handlersByRequest[requestType].ToList();
             var matching = handlers.Where(handler => handler.Contract == expected).ToList();
-            var wrongKind = handlers.Where(handler => handler.Contract != expected && handler.Contract.GetGenericArguments()[0] == requestType).ToList();
+            var wrongKind = handlers.Where(handler => handler.Contract != expected).ToList();
 
             if (matching is [])
             {
