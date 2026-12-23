@@ -7,8 +7,9 @@ public static class EntityFrameworkCoreDispatcherBuilderExtensions
 {
     /// <summary>
     /// Runs every Command in a transaction of <typeparamref name="TDbContext"/>: the Dispatcher begins it, saves the
-    /// changes after the Handler and commits. An exception rolls it back. A Request that only reads gets a DbContext
-    /// that does not track changes.
+    /// changes after the Handler and commits. An exception rolls it back. With a retrying execution strategy, such as
+    /// <c>EnableRetryOnFailure</c>, a transient failure runs the Command again in a new transaction, Handler included.
+    /// A Request that only reads gets a DbContext that does not track changes.
     /// </summary>
     /// <typeparam name="TDbContext">The app's DbContext. Register it as a scoped service, as <c>AddDbContext</c> does.</typeparam>
     /// <param name="builder">What AddDispatcher returned.</param>
@@ -31,20 +32,10 @@ internal sealed class EntityFrameworkCoreTransactions<TDbContext>(TDbContext db)
 {
     public async Task<TResponse> RunCommandAsync<TResponse>(Func<Task<TResponse>> command, CancellationToken cancellationToken)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        try
-        {
-            var response = await command();
-            await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return response;
-        }
-        catch
-        {
-            // Otherwise the next SaveChangesAsync on this DbContext would still save them.
-            db.ChangeTracker.Clear();
-            throw;
-        }
+        // A retrying strategy, such as EnableRetryOnFailure, allows a transaction only inside it, and runs the whole
+        // attempt again on a transient failure. The strategy EF Core uses without one runs it once.
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(attemptCancellation => RunInTransactionAsync(command, attemptCancellation), cancellationToken);
     }
 
     public async Task<TResponse> RunReadAsync<TResponse>(Func<Task<TResponse>> read, CancellationToken cancellationToken)
@@ -58,6 +49,24 @@ internal sealed class EntityFrameworkCoreTransactions<TDbContext>(TDbContext db)
         finally
         {
             db.ChangeTracker.QueryTrackingBehavior = trackingBehavior;
+        }
+    }
+
+    private async Task<TResponse> RunInTransactionAsync<TResponse>(Func<Task<TResponse>> command, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            var response = await command();
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return response;
+        }
+        catch
+        {
+            // Otherwise a retry would add them a second time, and the next SaveChangesAsync on this DbContext would still save them.
+            db.ChangeTracker.Clear();
+            throw;
         }
     }
 }

@@ -104,6 +104,15 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
 
 Register the DbContext as a scoped service, as `AddDbContext` does. A Handler may call `SaveChangesAsync` itself when it needs a generated id; that stays inside the transaction. When a Command fails, the DbContext forgets its changes, so a later Command on the same DbContext cannot save them.
 
+**Retrying transient failures.** With a retrying execution strategy, such as `EnableRetryOnFailure()` for SQL Server or Azure SQL, the Dispatcher runs every Command through that strategy, as EF Core requires for a transaction of your own:
+
+```csharp
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlServer(connectionString, sqlServer => sqlServer.EnableRetryOnFailure()));
+```
+
+On a transient failure, such as a dropped connection, the Command is rolled back, the DbContext forgets its changes, and the strategy runs the Command again in a new transaction: your own steps and the Handler included. So a Handler may run more than once. Keep work outside the database, such as sending a mail, out of it, or make that work safe to repeat. After the last retry the Request fails with EF Core's `RetryLimitExceededException`. A failure during the commit itself can mean that the commit did succeed: EF Core's documentation on connection resiliency describes how to check. Without a retrying strategy, a Command runs once.
+
 ### Dapper
 
 ```shell
