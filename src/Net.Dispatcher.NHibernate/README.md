@@ -18,8 +18,10 @@ builder.Services.AddDispatcher(typeof(Program).Assembly)
 For the events of `WithEvents`, map the outbox before you build the session factory, and create its table with the script in the [Net.Dispatcher README](https://github.com/sanderfalleyn/Net.Dispatcher#the-outbox-table), or with `SchemaUpdate`; the events of a Command are saved in its transaction:
 
 ```csharp
-configuration.AddDispatcherOutbox(); // and .AddDispatcherInbox() with a message broker, such as RabbitMQ
+configuration.AddDispatcherOutbox(); // and .AddDispatcherInbox() with a message broker, .AddDispatcherIdempotency() for WithIdempotency
 var sessionFactory = configuration.BuildSessionFactory();
 ```
+
+A row whose version changed in the meantime becomes a `ConflictException`.
 
 A Handler injects `ISession`. It depends on Net.Dispatcher and NHibernate 5.5.2 or later. More in the [Net.Dispatcher README](https://github.com/sanderfalleyn/Net.Dispatcher#readme).

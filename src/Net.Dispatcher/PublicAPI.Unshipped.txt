@@ -1,1 +1,41 @@
 #nullable enable
+Net.Dispatcher.ConflictException
+Net.Dispatcher.ConflictException.ConflictException() -> void
+Net.Dispatcher.ConflictException.ConflictException(string! message, System.Exception? innerException = null) -> void
+Net.Dispatcher.DispatcherBuilder.WithIdempotency(System.Action<Net.Dispatcher.IdempotencyOptions!>? configure = null) -> Net.Dispatcher.DispatcherBuilder!
+Net.Dispatcher.DispatcherBuilder.WithIdempotencyStore<TStore>() -> Net.Dispatcher.DispatcherBuilder!
+Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions
+Net.Dispatcher.HandledCommand
+Net.Dispatcher.HandledCommand.<Clone>$() -> Net.Dispatcher.HandledCommand!
+Net.Dispatcher.HandledCommand.Deconstruct(out string! Id, out string! RequestHash, out string? Response, out System.DateTime HandledAt) -> void
+Net.Dispatcher.HandledCommand.Equals(Net.Dispatcher.HandledCommand? other) -> bool
+Net.Dispatcher.HandledCommand.HandledAt.get -> System.DateTime
+Net.Dispatcher.HandledCommand.HandledAt.init -> void
+Net.Dispatcher.HandledCommand.HandledCommand(string! Id, string! RequestHash, string? Response, System.DateTime HandledAt) -> void
+Net.Dispatcher.HandledCommand.Id.get -> string!
+Net.Dispatcher.HandledCommand.Id.init -> void
+Net.Dispatcher.HandledCommand.RequestHash.get -> string!
+Net.Dispatcher.HandledCommand.RequestHash.init -> void
+Net.Dispatcher.HandledCommand.Response.get -> string?
+Net.Dispatcher.HandledCommand.Response.init -> void
+Net.Dispatcher.IIdempotencyStore
+Net.Dispatcher.IIdempotencyStore.AddAsync(Net.Dispatcher.HandledCommand! command, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Net.Dispatcher.IIdempotencyStore.FindAsync(string! id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Net.Dispatcher.HandledCommand?>!
+Net.Dispatcher.IIdempotencyStore.ForgetAsync(System.DateTime before, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+Net.Dispatcher.IIdempotentCommand
+Net.Dispatcher.IIdempotentCommand.IdempotencyKey.get -> string?
+Net.Dispatcher.IdempotencyOptions
+Net.Dispatcher.IdempotencyOptions.IdempotencyOptions() -> void
+Net.Dispatcher.IdempotencyOptions.RememberFor.get -> System.TimeSpan
+Net.Dispatcher.IdempotencyOptions.RememberFor.set -> void
+override Net.Dispatcher.HandledCommand.Equals(object? obj) -> bool
+override Net.Dispatcher.HandledCommand.GetHashCode() -> int
+override Net.Dispatcher.HandledCommand.ToString() -> string!
+static Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions.MapDelete<TCommand>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
+static Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions.MapGet<TRequest>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
+static Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions.MapPatch<TCommand>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
+static Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions.MapPost<TRequest>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
+static Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions.MapPut<TCommand>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern) -> Microsoft.AspNetCore.Builder.RouteHandlerBuilder!
+static Net.Dispatcher.HandledCommand.operator !=(Net.Dispatcher.HandledCommand? left, Net.Dispatcher.HandledCommand? right) -> bool
+static Net.Dispatcher.HandledCommand.operator ==(Net.Dispatcher.HandledCommand? left, Net.Dispatcher.HandledCommand? right) -> bool
+Net.Dispatcher.ConflictException.ConflictException(string! message = "The data was changed in the meantime.", System.Exception? innerException = null) -> void

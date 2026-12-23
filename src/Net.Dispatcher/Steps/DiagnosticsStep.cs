@@ -52,6 +52,7 @@ internal sealed class DiagnosticsStep<TRequest, TResponse>(ILogger<IDispatcher> 
         InvalidRequestException => "invalid",
         ForbiddenException => "forbidden",
         NotFoundException => "not_found",
+        ConflictException => "conflict",
         _ => null,
     };
 

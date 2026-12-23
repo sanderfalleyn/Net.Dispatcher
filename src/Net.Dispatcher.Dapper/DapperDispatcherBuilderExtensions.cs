@@ -30,7 +30,8 @@ public static partial class DapperDispatcherBuilderExtensions
         builder.Services.AddScoped(services => new DbSession(createConnection(services)));
         builder.Services.TryAddSingleton(new DapperOutboxTable(DapperOutboxTable.DefaultName));
         builder.Services.TryAddSingleton(new DapperInboxTable(Name: null));
-        return builder.WithTransactions<DapperTransactions>().WithOutbox<DapperOutbox>();
+        builder.Services.TryAddSingleton(new DapperIdempotencyTable(DapperIdempotencyTable.DefaultName));
+        return builder.WithTransactions<DapperTransactions>().WithOutbox<DapperOutbox>().WithIdempotencyStore<DapperIdempotencyStore>();
     }
 
     /// <summary>Stores the events of WithEvents in <paramref name="table"/> instead of DispatcherOutbox.</summary>
@@ -61,6 +62,20 @@ public static partial class DapperDispatcherBuilderExtensions
         ThrowIfNoTableName(table);
 
         builder.Services.Replace(ServiceDescriptor.Singleton(new DapperInboxTable(table)));
+        return builder;
+    }
+
+    /// <summary>Stores the handled Commands of WithIdempotency in <paramref name="table"/> instead of DispatcherHandledCommands.</summary>
+    /// <param name="builder">What AddDispatcher returned.</param>
+    /// <param name="table">The name of the table, such as <c>dispatcher.HandledCommands</c>: letters, digits and underscores, with an optional schema.</param>
+    /// <returns><paramref name="builder"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="table"/> is not a plain table name.</exception>
+    public static DispatcherBuilder WithDapperIdempotencyTable(this DispatcherBuilder builder, string table)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ThrowIfNoTableName(table);
+
+        builder.Services.Replace(ServiceDescriptor.Singleton(new DapperIdempotencyTable(table)));
         return builder;
     }
 

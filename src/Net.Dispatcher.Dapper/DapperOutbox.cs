@@ -26,21 +26,21 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
         await session.OpenAsync(cancellationToken);
         foreach (var message in messages)
         {
-            await using var command = CreateCommand(
+            await using var command = session.CreateCommand(
                 $"INSERT INTO {table.Name} ({Columns}) VALUES (@Id, @EventId, @EventType, @Payload, @Handler, @UserId, @UserName, @Depth, @CreatedAt, @Attempts, @NextAttemptAt, @Error, @TraceParent)");
-            AddParameter(command, "@Id", message.Id);
-            AddParameter(command, "@EventId", message.EventId);
-            AddParameter(command, "@EventType", message.EventType);
-            AddParameter(command, "@Payload", message.Payload);
-            AddParameter(command, "@Handler", message.Handler);
-            AddParameter(command, "@UserId", message.UserId);
-            AddParameter(command, "@UserName", message.UserName);
-            AddParameter(command, "@Depth", message.Depth);
-            AddParameter(command, "@CreatedAt", message.CreatedAt);
-            AddParameter(command, "@Attempts", message.Attempts);
-            AddParameter(command, "@NextAttemptAt", message.NextAttemptAt, DbType.DateTime);
-            AddParameter(command, "@Error", message.Error);
-            AddParameter(command, "@TraceParent", message.TraceParent);
+            command.AddParameter("@Id", message.Id);
+            command.AddParameter("@EventId", message.EventId);
+            command.AddParameter("@EventType", message.EventType);
+            command.AddParameter("@Payload", message.Payload);
+            command.AddParameter("@Handler", message.Handler);
+            command.AddParameter("@UserId", message.UserId);
+            command.AddParameter("@UserName", message.UserName);
+            command.AddParameter("@Depth", message.Depth);
+            command.AddParameter("@CreatedAt", message.CreatedAt);
+            command.AddParameter("@Attempts", message.Attempts);
+            command.AddParameter("@NextAttemptAt", message.NextAttemptAt, DbType.DateTime);
+            command.AddParameter("@Error", message.Error);
+            command.AddParameter("@TraceParent", message.TraceParent);
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
     }
@@ -54,10 +54,10 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
         if (inbox.Name is { } inboxTable)
         {
             // When two copies arrive at the same time, the key lets one of them commit; the broker brings the other again.
-            await using var command = CreateCommand($"INSERT INTO {inboxTable} (EventId, Handler, ReceivedAt) VALUES (@EventId, @Handler, @ReceivedAt)");
-            AddParameter(command, "@EventId", message.EventId);
-            AddParameter(command, "@Handler", message.Handler);
-            AddParameter(command, "@ReceivedAt", message.CreatedAt);
+            await using var command = session.CreateCommand($"INSERT INTO {inboxTable} (EventId, Handler, ReceivedAt) VALUES (@EventId, @Handler, @ReceivedAt)");
+            command.AddParameter("@EventId", message.EventId);
+            command.AddParameter("@Handler", message.Handler);
+            command.AddParameter("@ReceivedAt", message.CreatedAt);
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
 
@@ -70,8 +70,8 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
         if (inbox.Name is not { } inboxTable) return 0;
 
         await session.OpenAsync(cancellationToken);
-        await using var command = CreateCommand($"DELETE FROM {inboxTable} WHERE ReceivedAt < @Before");
-        AddParameter(command, "@Before", before);
+        await using var command = session.CreateCommand($"DELETE FROM {inboxTable} WHERE ReceivedAt < @Before");
+        command.AddParameter("@Before", before);
         return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -80,9 +80,9 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
         await session.OpenAsync(cancellationToken);
 
         var due = new List<OutboxMessage>();
-        await using (var select = CreateCommand($"SELECT {Columns} FROM {table.Name} WHERE NextAttemptAt <= @Now ORDER BY NextAttemptAt{Limit(count)}"))
+        await using (var select = session.CreateCommand($"SELECT {Columns} FROM {table.Name} WHERE NextAttemptAt <= @Now ORDER BY NextAttemptAt{Limit(count)}"))
         {
-            AddParameter(select, "@Now", now);
+            select.AddParameter("@Now", now);
             await using var reader = await select.ExecuteReaderAsync(cancellationToken);
             while (due.Count < count && await reader.ReadAsync(cancellationToken))
             {
@@ -94,11 +94,11 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
         foreach (var message in due)
         {
             // Another instance that claimed it first counted the attempt already.
-            await using var update = CreateCommand($"UPDATE {table.Name} SET Attempts = @Attempts, NextAttemptAt = @LockedUntil WHERE Id = @Id AND Attempts = @Seen");
-            AddParameter(update, "@Attempts", message.Attempts + 1);
-            AddParameter(update, "@LockedUntil", lockedUntil);
-            AddParameter(update, "@Id", message.Id);
-            AddParameter(update, "@Seen", message.Attempts);
+            await using var update = session.CreateCommand($"UPDATE {table.Name} SET Attempts = @Attempts, NextAttemptAt = @LockedUntil WHERE Id = @Id AND Attempts = @Seen");
+            update.AddParameter("@Attempts", message.Attempts + 1);
+            update.AddParameter("@LockedUntil", lockedUntil);
+            update.AddParameter("@Id", message.Id);
+            update.AddParameter("@Seen", message.Attempts);
             if (await update.ExecuteNonQueryAsync(cancellationToken) is 1)
             {
                 claimed.Add(message with { Attempts = message.Attempts + 1, NextAttemptAt = lockedUntil });
@@ -111,18 +111,18 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
     public async Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken)
     {
         await session.OpenAsync(cancellationToken);
-        await using var command = CreateCommand($"DELETE FROM {table.Name} WHERE Id = @Id");
-        AddParameter(command, "@Id", id);
+        await using var command = session.CreateCommand($"DELETE FROM {table.Name} WHERE Id = @Id");
+        command.AddParameter("@Id", id);
         return await command.ExecuteNonQueryAsync(cancellationToken) is 1;
     }
 
     public async Task FailAsync(Guid id, string error, DateTime? nextAttemptAt, CancellationToken cancellationToken)
     {
         await session.OpenAsync(cancellationToken);
-        await using var command = CreateCommand($"UPDATE {table.Name} SET Error = @Error, NextAttemptAt = @NextAttemptAt WHERE Id = @Id");
-        AddParameter(command, "@Error", error);
-        AddParameter(command, "@NextAttemptAt", nextAttemptAt, DbType.DateTime);
-        AddParameter(command, "@Id", id);
+        await using var command = session.CreateCommand($"UPDATE {table.Name} SET Error = @Error, NextAttemptAt = @NextAttemptAt WHERE Id = @Id");
+        command.AddParameter("@Error", error);
+        command.AddParameter("@NextAttemptAt", nextAttemptAt, DbType.DateTime);
+        command.AddParameter("@Id", id);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -131,19 +131,19 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
         await session.OpenAsync(cancellationToken);
 
         // COUNT and MIN of a column skip the rows given up, where it is null.
-        await using var command = CreateCommand($"SELECT COUNT(*), COUNT(NextAttemptAt), MIN(NextAttemptAt) FROM {table.Name}");
+        await using var command = session.CreateCommand($"SELECT COUNT(*), COUNT(NextAttemptAt), MIN(NextAttemptAt) FROM {table.Name}");
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         await reader.ReadAsync(cancellationToken);
         var total = Convert.ToInt32(reader.GetValue(0), System.Globalization.CultureInfo.InvariantCulture);
         var waiting = Convert.ToInt32(reader.GetValue(1), System.Globalization.CultureInfo.InvariantCulture);
-        return new OutboxStatus(waiting, UtcOrNull(reader, 2), total - waiting);
+        return new OutboxStatus(waiting, reader.UtcOrNull(2), total - waiting);
     }
 
     public async Task<IReadOnlyList<OutboxMessage>> GetGivenUpAsync(int count, CancellationToken cancellationToken)
     {
         await session.OpenAsync(cancellationToken);
         var givenUp = new List<OutboxMessage>();
-        await using var command = CreateCommand($"SELECT {Columns} FROM {table.Name} WHERE NextAttemptAt IS NULL ORDER BY CreatedAt{Limit(count)}");
+        await using var command = session.CreateCommand($"SELECT {Columns} FROM {table.Name} WHERE NextAttemptAt IS NULL ORDER BY CreatedAt{Limit(count)}");
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (givenUp.Count < count && await reader.ReadAsync(cancellationToken))
         {
@@ -156,11 +156,11 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
     public async Task<int> RetryGivenUpAsync(Guid? id, DateTime nextAttemptAt, CancellationToken cancellationToken)
     {
         await session.OpenAsync(cancellationToken);
-        await using var command = CreateCommand($"UPDATE {table.Name} SET Attempts = 0, NextAttemptAt = @NextAttemptAt WHERE NextAttemptAt IS NULL{(id is null ? "" : " AND Id = @Id")}");
-        AddParameter(command, "@NextAttemptAt", nextAttemptAt);
+        await using var command = session.CreateCommand($"UPDATE {table.Name} SET Attempts = 0, NextAttemptAt = @NextAttemptAt WHERE NextAttemptAt IS NULL{(id is null ? "" : " AND Id = @Id")}");
+        command.AddParameter("@NextAttemptAt", nextAttemptAt);
         if (id is { } one)
         {
-            AddParameter(command, "@Id", one);
+            command.AddParameter("@Id", one);
         }
 
         return await command.ExecuteNonQueryAsync(cancellationToken);
@@ -169,17 +169,17 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
     public async Task<bool> RemoveGivenUpAsync(Guid id, CancellationToken cancellationToken)
     {
         await session.OpenAsync(cancellationToken);
-        await using var command = CreateCommand($"DELETE FROM {table.Name} WHERE Id = @Id AND NextAttemptAt IS NULL");
-        AddParameter(command, "@Id", id);
+        await using var command = session.CreateCommand($"DELETE FROM {table.Name} WHERE Id = @Id AND NextAttemptAt IS NULL");
+        command.AddParameter("@Id", id);
         return await command.ExecuteNonQueryAsync(cancellationToken) is 1;
     }
 
     private async Task<bool> ContainsAsync(string tableName, Guid eventId, string handler, CancellationToken cancellationToken)
     {
         await session.OpenAsync(cancellationToken);
-        await using var command = CreateCommand($"SELECT COUNT(*) FROM {tableName} WHERE EventId = @EventId AND Handler = @Handler");
-        AddParameter(command, "@EventId", eventId);
-        AddParameter(command, "@Handler", handler);
+        await using var command = session.CreateCommand($"SELECT COUNT(*) FROM {tableName} WHERE EventId = @EventId AND Handler = @Handler");
+        command.AddParameter("@EventId", eventId);
+        command.AddParameter("@Handler", handler);
         return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture) > 0;
     }
 
@@ -192,47 +192,21 @@ internal sealed class DapperOutbox(DbSession session, DapperOutboxTable table, D
         _ => "",
     };
 
-    private DbCommand CreateCommand(string sql)
-    {
-        var command = session.Connection.CreateCommand();
-        command.CommandText = sql;
-        command.Transaction = session.Transaction;
-        return command;
-    }
-
-    // The type of a value is left to the database driver; a null needs one, which defaults to a string.
-    private static void AddParameter(DbCommand command, string name, object? value, DbType typeOfNull = DbType.String)
-    {
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = name;
-        parameter.Value = value ?? DBNull.Value;
-        if (value is null)
-        {
-            parameter.DbType = typeOfNull;
-        }
-
-        command.Parameters.Add(parameter);
-    }
-
     private static OutboxMessage Read(DbDataReader reader) =>
         new(
             reader.GetGuid(0),
             reader.GetGuid(1),
             reader.GetString(2),
             reader.GetString(3),
-            StringOrNull(reader, 4),
-            StringOrNull(reader, 5),
-            StringOrNull(reader, 6),
+            reader.StringOrNull(4),
+            reader.StringOrNull(5),
+            reader.StringOrNull(6),
             reader.GetInt32(7),
             DateTime.SpecifyKind(reader.GetDateTime(8), DateTimeKind.Utc),
             reader.GetInt32(9),
-            UtcOrNull(reader, 10),
-            StringOrNull(reader, 11))
+            reader.UtcOrNull(10),
+            reader.StringOrNull(11))
         {
-            TraceParent = StringOrNull(reader, 12),
+            TraceParent = reader.StringOrNull(12),
         };
-
-    private static DateTime? UtcOrNull(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : DateTime.SpecifyKind(reader.GetDateTime(ordinal), DateTimeKind.Utc);
-
-    private static string? StringOrNull(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 }

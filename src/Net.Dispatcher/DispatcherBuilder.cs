@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Net.Dispatcher.Events;
+using Net.Dispatcher.Steps;
 
 namespace Net.Dispatcher;
 
@@ -121,6 +122,45 @@ public sealed class DispatcherBuilder
 
         eventPublisher = typeof(TPublisher);
         Services.AddSingleton<IEventPublisher, TPublisher>();
+        return this;
+    }
+
+    /// <summary>
+    /// Runs a Command with an idempotency key once: when it arrives again, such as after a double click or a retry of a
+    /// client that got no answer, the Dispatcher returns the Response of the first time, without running the Handler. The key
+    /// comes from <see cref="IIdempotentCommand"/>, or from the header <c>Idempotency-Key</c> of an endpoint that MapPost,
+    /// MapPut, MapPatch or MapDelete of the Dispatcher mapped. What was handled is stored in a table of the transaction
+    /// provider, in the transaction of the Command. The app refuses to start when the provider has no such table.
+    /// </summary>
+    /// <param name="configure">Changes how long a Command is remembered.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">WithIdempotency was called already.</exception>
+    /// <exception cref="ArgumentException">An option is out of range.</exception>
+    public DispatcherBuilder WithIdempotency(Action<IdempotencyOptions>? configure = null)
+    {
+        if (Services.Any(service => service.ServiceType == typeof(IdempotencyEnabled))) throw new InvalidOperationException("WithIdempotency was called already.");
+
+        var chosen = new IdempotencyOptions();
+        configure?.Invoke(chosen);
+        if (chosen.RememberFor <= TimeSpan.Zero) throw new ArgumentException("RememberFor must be positive.", nameof(configure));
+
+        Services.Replace(ServiceDescriptor.Singleton(chosen));
+        Services.AddSingleton<IdempotencyEnabled>();
+        Services.AddHostedService<IdempotencyCleanupService>();
+        return this;
+    }
+
+    /// <summary>
+    /// Stores the handled Commands of <see cref="WithIdempotency"/> in <typeparamref name="TStore"/>, registered as a scoped
+    /// service, instead of the store of the transaction provider: for a provider of your own. It must work in the
+    /// transaction of that provider.
+    /// </summary>
+    /// <typeparam name="TStore">The store.</typeparam>
+    /// <returns>This builder.</returns>
+    public DispatcherBuilder WithIdempotencyStore<TStore>()
+        where TStore : class, IIdempotencyStore
+    {
+        Services.Replace(ServiceDescriptor.Scoped<IIdempotencyStore, TStore>());
         return this;
     }
 

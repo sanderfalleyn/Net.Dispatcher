@@ -7,7 +7,8 @@ public static class NHibernateDispatcherBuilderExtensions
 {
     /// <summary>
     /// Runs every Command in a transaction of the <see cref="ISession"/> of its scope: the Dispatcher begins it,
-    /// flushes the session after the Handler and commits. An exception rolls it back and clears the session.
+    /// flushes the session after the Handler and commits. An exception rolls it back and clears the session; a row whose
+    /// version changed in the meantime becomes a <see cref="ConflictException"/>.
     /// A Request that only reads never flushes. Events of WithEvents go into the table of
     /// <see cref="OutboxConfigurationExtensions.AddDispatcherOutbox"/>, which the session factory must map.
     /// </summary>
@@ -21,7 +22,7 @@ public static class NHibernateDispatcherBuilderExtensions
     public static DispatcherBuilder WithNHibernate(this DispatcherBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.WithTransactions<NHibernateTransactions>().WithOutbox<NHibernateOutbox>();
+        return builder.WithTransactions<NHibernateTransactions>().WithOutbox<NHibernateOutbox>().WithIdempotencyStore<NHibernateIdempotencyStore>();
     }
 }
 
@@ -38,10 +39,12 @@ internal sealed class NHibernateTransactions(ISession session) : ITransactionPro
             await transaction.CommitAsync(cancellationToken);
             return response;
         }
-        catch
+        catch (Exception exception)
         {
             // The session still holds the changes that were rolled back; in a Web API the next Command would flush them.
             session.Clear();
+            if (exception is StaleStateException) throw new ConflictException(innerException: exception);
+
             throw;
         }
     }

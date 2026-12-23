@@ -29,6 +29,7 @@ internal sealed class DispatcherExceptionHandler(IProblemDetailsService problemD
         ForbiddenException when user.Identity is not { IsAuthenticated: true } => new ProblemDetails { Status = StatusCodes.Status401Unauthorized },
         ForbiddenException => new ProblemDetails { Status = StatusCodes.Status403Forbidden },
         NotFoundException notFound => new ProblemDetails { Status = StatusCodes.Status404NotFound, Detail = notFound.Message },
+        ConflictException conflict => new ProblemDetails { Status = StatusCodes.Status409Conflict, Detail = conflict.Message },
         _ => null,
     };
 

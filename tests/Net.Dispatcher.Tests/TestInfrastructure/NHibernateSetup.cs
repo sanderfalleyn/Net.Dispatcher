@@ -23,6 +23,14 @@ public static class NHibernateSetup
             map.Lazy(false);
             map.Id(note => note.Id, id => id.Generator(Generators.Assigned));
         });
+        mapper.Class<VersionedRow>(map =>
+        {
+            map.Table("Versioned");
+            map.Lazy(false);
+            map.Id(row => row.Id, id => id.Generator(Generators.Assigned));
+            map.Version(row => row.Version, _ => { });
+            map.Property(row => row.Name);
+        });
 
         var configuration = new Configuration();
         configuration.DataBaseIntegration(database =>
@@ -35,7 +43,7 @@ public static class NHibernateSetup
             database.KeywordsAutoImport = Hbm2DDLKeyWords.None;
         });
         configuration.AddMapping(mapper.CompileMappingForAllExplicitlyAddedEntities());
-        configuration.AddDispatcherOutbox().AddDispatcherInbox();
+        configuration.AddDispatcherOutbox().AddDispatcherInbox().AddDispatcherIdempotency();
         return configuration.BuildSessionFactory();
     }
 }

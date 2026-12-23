@@ -1,1 +1,3 @@
 #nullable enable
+Net.Dispatcher.IdempotencyConfigurationExtensions
+static Net.Dispatcher.IdempotencyConfigurationExtensions.AddDispatcherIdempotency(this NHibernate.Cfg.Configuration! configuration, string! table = "DispatcherHandledCommands") -> NHibernate.Cfg.Configuration!

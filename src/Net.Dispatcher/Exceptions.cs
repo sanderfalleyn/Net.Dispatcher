@@ -14,6 +14,16 @@ public sealed class ForbiddenException(Type requestType)
 public sealed class NotFoundException(string entity, object key)
     : Exception($"{entity} '{key}' was not found.");
 
+/// <summary>
+/// The Request conflicts with what happened since the user looked: someone else changed the data, or it is no longer in a
+/// state that allows this. Throw it from a Handler; WithEntityFrameworkCore and WithNHibernate throw it when a concurrency
+/// token shows that a row was changed.
+/// </summary>
+/// <param name="message">What conflicts, for the user, such as "The order was shipped already.".</param>
+/// <param name="innerException">The exception of the database library, if there is one.</param>
+public sealed class ConflictException(string message = "The data was changed in the meantime.", Exception? innerException = null)
+    : Exception(message, innerException);
+
 /// <summary>Tells an error boundary whether the Dispatcher already logged an exception, so it is not logged twice.</summary>
 public static class LoggedExceptions
 {

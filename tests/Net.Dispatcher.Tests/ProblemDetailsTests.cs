@@ -54,6 +54,16 @@ public sealed class ProblemDetailsTests
     }
 
     [Fact]
+    public async Task A_conflict_becomes_409()
+    {
+        var (handled, context) = await HandleAsync(new ConflictException("The order was shipped already."), Users.Admin);
+
+        handled.Should().BeTrue();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        Body(context).GetProperty("detail").GetString().Should().Be("The order was shipped already.");
+    }
+
+    [Fact]
     public async Task Any_other_exception_is_left_to_the_next_handler()
     {
         var (handled, _) = await HandleAsync(new InvalidOperationException("Something broke."), Users.Admin);

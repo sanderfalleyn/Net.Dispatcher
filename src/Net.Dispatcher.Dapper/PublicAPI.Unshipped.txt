@@ -1,1 +1,2 @@
 #nullable enable
+static Net.Dispatcher.DapperDispatcherBuilderExtensions.WithDapperIdempotencyTable(this Net.Dispatcher.DispatcherBuilder! builder, string! table) -> Net.Dispatcher.DispatcherBuilder!

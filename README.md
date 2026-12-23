@@ -17,10 +17,10 @@ The app refuses to start when a Request has no Handler, more than one, or no aut
 
 | Package | Adds | Depends on |
 |---|---|---|
-| `Net.Dispatcher` | The Dispatcher, the pipeline, authorization, validation, events, Blazor forms and ProblemDetails | No packages: only ASP.NET Core, which comes with .NET |
-| `Net.Dispatcher.EntityFrameworkCore` | `WithEntityFrameworkCore<TDbContext>()`, and the outbox for events | EF Core 10 or later |
-| `Net.Dispatcher.Dapper` | `WithDapper(...)` and `DbSession`, for Dapper or plain ADO.NET, and the outbox for events | Nothing: not even Dapper |
-| `Net.Dispatcher.NHibernate` | `WithNHibernate()`, and the outbox for events | NHibernate 5.5.2 or later |
+| `Net.Dispatcher` | The Dispatcher, the pipeline, authorization, validation, events, Blazor forms, and endpoints with ProblemDetails for a Web API | No packages: only ASP.NET Core, which comes with .NET |
+| `Net.Dispatcher.EntityFrameworkCore` | `WithEntityFrameworkCore<TDbContext>()`, and the tables for events and idempotency | EF Core 10 or later |
+| `Net.Dispatcher.Dapper` | `WithDapper(...)` and `DbSession`, for Dapper or plain ADO.NET, and the tables for events and idempotency | Nothing: not even Dapper |
+| `Net.Dispatcher.NHibernate` | `WithNHibernate()`, and the tables for events and idempotency | NHibernate 5.5.2 or later |
 | `Net.Dispatcher.FluentValidation` | `WithFluentValidation()` | FluentValidation 12 or later |
 | `Net.Dispatcher.RabbitMQ` | `WithRabbitMq(...)`: events through RabbitMQ, to this app and to others | RabbitMQ.Client 7 or later |
 
@@ -524,14 +524,90 @@ A component sends it:
 }
 ```
 
-An endpoint of a Web API sends it the same way:
+In a Web API, an [endpoint](#endpoints) sends it: `app.MapPost<CreateTodo.Command>("/todos")`.
+
+## Endpoints
+
+A Web API maps a Request to an endpoint in one line:
+
+```csharp
+app.MapGet<GetTodos.Request>("/todos");
+app.MapPost<CreateTodo.Command>("/todos");
+
+var todo = app.MapGroup("/todos/{id}").WithTags("Todos");
+todo.MapGet<GetTodo.Request>("");
+todo.MapPut<RenameTodo.Command>("/title");
+todo.MapDelete<DeleteTodo.Command>("");
+```
+
+| Method | Sends | Reads the Request from |
+|---|---|---|
+| `MapGet` | A Request that only reads | The route and the query string |
+| `MapPost` | A Command, or a Request that reads with more than fits in a query string | The JSON body, and the route |
+| `MapPut`, `MapPatch` | A Command | The JSON body, and the route |
+| `MapDelete` | A Command | The route and the query string |
+
+- **The route wins from the body**: `PUT /todos/5/title` renames todo 5, whatever `id` its body holds. A Command that is in the route completely needs no body.
+- **The answer** is 200 with the Response, or 204 for a Command without one. A rejected Request becomes ProblemDetails, as [Rejected Requests](#rejected-requests) shows.
+- **The Request's `[Authorize]` protects it**, so the endpoint needs no authorization of its own. An anonymous user is challenged by the authentication scheme of the app, or of the `[Authorize]`.
+- **OpenAPI** describes the parameters, the body, the Response and every ProblemDetails answer, with `builder.Services.AddOpenApi()`.
+- **The header `Idempotency-Key`** makes a Command run once, with [`WithIdempotency`](#a-command-that-arrives-twice).
+
+Each returns the `RouteHandlerBuilder` of ASP.NET Core, for `WithTags`, `RequireRateLimiting` and the like. They need `options.UseRequestScope()`. For anything else, such as a file or a `201` with a `Location`, write the endpoint yourself:
 
 ```csharp
 app.MapPost("/todos", async (CreateTodo.Command command, IDispatcher dispatcher, CancellationToken cancellationToken) =>
-    TypedResults.Ok(await dispatcher.SendAsync(command, cancellationToken)));
+{
+    var created = await dispatcher.SendAsync(command, cancellationToken);
+    return TypedResults.Created($"/todos/{created.Id}", created);
+});
 ```
 
-The Request's `[Authorize]` is what protects it, so the endpoint needs no authorization of its own.
+## A Command that arrives twice
+
+A user clicks twice, or a client gets no answer and sends its Command again. With `WithIdempotency`, a Command with an idempotency key runs once: the second time, the Dispatcher returns the stored Response of the first, without running the Handler.
+
+```csharp
+builder.Services.AddDispatcher(typeof(Program).Assembly)
+    .WithEntityFrameworkCore<AppDbContext>()
+    .WithIdempotency();
+```
+
+The key comes from the Command, such as an id that the form creates when it opens:
+
+```csharp
+[Authorize]
+public sealed record Command(Guid FormId, decimal Amount) : ICommand<Response>, IIdempotentCommand
+{
+    string? IIdempotentCommand.IdempotencyKey => FormId.ToString();
+}
+```
+
+or, for every Command with an [endpoint](#endpoints), from the header `Idempotency-Key`, when the client sends one.
+
+- The key belongs to the user and the type of the Command: another user, or another Command, may use the same one. Anonymous users share theirs, so let them use keys that nobody can guess.
+- The same key with other contents is a `ConflictException`.
+- The Dispatcher checks the authorization every time, before it returns a stored Response.
+- A Command that failed is not remembered: it runs again. Of two that run at the same time, one commits, and the other gets its Response.
+- A Command is remembered for `RememberFor`, a day by default: `.WithIdempotency(options => options.RememberFor = TimeSpan.FromDays(7))`.
+- The Command and its Response must be readable and writable as JSON. The Response is stored as it is: keep secrets out of it.
+
+What was handled is stored in the transaction of the Command, in a table of its own:
+
+- **EF Core**: `modelBuilder.AddDispatcherIdempotency()` in `OnModelCreating`, and add a migration.
+- **Dapper**: create the table with the script below; `WithDapperIdempotencyTable` chooses another name.
+- **NHibernate**: `configuration.AddDispatcherIdempotency()`, and create the table with the script below, or with `SchemaUpdate`.
+- **A provider of your own**: implement `IIdempotencyStore`, and choose it with `WithIdempotencyStore<TStore>()`.
+
+```sql
+CREATE TABLE DispatcherHandledCommands (
+    Id nvarchar(64) NOT NULL PRIMARY KEY,
+    RequestHash nvarchar(64) NOT NULL,
+    Response nvarchar(max) NULL,
+    HandledAt datetime2 NOT NULL
+);
+CREATE INDEX IX_DispatcherHandledCommands_HandledAt ON DispatcherHandledCommands (HandledAt);
+```
 
 ## Rules
 
@@ -547,6 +623,9 @@ The Request's `[Authorize]` is what protects it, so the endpoint needs no author
 | `InvalidRequestException` | A validator rejects the Request; `Errors` holds a `ValidationError` per problem |
 | `ForbiddenException` | The current user may not send it: the authorization provider or an authorizer of the Request said no |
 | `NotFoundException` | A Handler throws it when what the Request refers to does not exist |
+| `ConflictException` | Someone else changed the data in the meantime, or a Handler throws it, such as for an order that was shipped already |
+
+EF Core and NHibernate find out that data changed through a concurrency token, such as a `rowversion` column: `WithEntityFrameworkCore` turns the `DbUpdateConcurrencyException` of saving a Command into a `ConflictException`, and `WithNHibernate` the `StaleStateException`. With Dapper, a Handler throws it itself, when its `UPDATE ... WHERE Version = @Version` changed no row.
 
 In a Web API, `AddDispatcherProblemDetails` with `app.UseExceptionHandler()` turns them into ProblemDetails responses:
 
@@ -555,6 +634,7 @@ In a Web API, `AddDispatcherProblemDetails` with `app.UseExceptionHandler()` tur
 | `InvalidRequestException` | 400, with the errors per field in `errors` |
 | `ForbiddenException` | 401 for an anonymous user, 403 otherwise; the response does not name the Request |
 | `NotFoundException` | 404, with the exception's message in `detail` |
+| `ConflictException` | 409, with the exception's message in `detail` |
 | Any other | 500, from the exception middleware |
 
 The Dispatcher logs other exceptions as errors and marks them, so an error boundary can skip logging them a second time:
@@ -602,9 +682,10 @@ Every Request runs through these steps, outermost first:
 
 1. **Diagnostics**: a log, a span and a measurement, with name, duration and outcome.
 2. **Authorization**: the provider, by default the `[Authorize]` policies and roles or `[AllowAnonymous]`, then every `IRequestAuthorizer<TRequest>`.
-3. **Validation**: every `IRequestValidator<TRequest>`, FluentValidation Validators included, and every `IValidationProvider`.
-4. **Transaction**: for a Command, through the provider you chose; its events go into the outbox in that transaction.
-5. Your own steps, in the order you add them.
+3. **Idempotency**: a Command that was [handled before](#a-command-that-arrives-twice) with the same key ends here, with its stored Response.
+4. **Validation**: every `IRequestValidator<TRequest>`, FluentValidation Validators included, and every `IValidationProvider`.
+5. **Transaction**: for a Command, through the provider you chose; its events, and its idempotency key, are stored in that transaction.
+6. Your own steps, in the order you add them.
 
 A step of your own implements `IPipelineStep<TRequest, TResponse>` as an open generic class:
 
@@ -638,11 +719,16 @@ builder.Services.AddOpenTelemetry()
     .WithMetrics(metrics => metrics.AddMeter(DispatcherTelemetry.MeterName));
 ```
 
-- **A Request** gets a span named after it, such as `CompleteTodo.Command`, with `dispatcher.request.kind` (`command` or `query`) and `dispatcher.outcome`: `success`, `invalid`, `forbidden`, `not_found` or `failed`. Only a failure marks the span as an error, with its exception and `error.type`: a rejection is an answer to the user.
+- **A Request** gets a span named after it, such as `CompleteTodo.Command`, with `dispatcher.request.kind` (`command` or `query`) and `dispatcher.outcome`: `success`, `invalid`, `forbidden`, `not_found`, `conflict` or `failed`. Only a failure marks the span as an error, with its exception and `error.type`: a rejection is an answer to the user.
 - **An event** carries the trace in which it was raised: the outbox stores it in the column `TraceParent`, and RabbitMQ in the header `traceparent`. The span of each handler, named after the handler's type, is a child of the span that raised the event, also when it runs later, after a retry, or in another app. With RabbitMQ, a `publish` span and a `receive` span come in between, with the OpenTelemetry messaging tags.
 - **The histograms**, in seconds: `dispatcher.request.duration` by Request, kind and outcome; `dispatcher.event.delivery.duration` by event, destination (the handler, or `publisher`) and outcome (`success`, `retry`, `gave_up` or `delivered_elsewhere`); and `dispatcher.event.delivery.delay`, how long an event waited in the outbox before an attempt to deliver it began, the delay it was raised with included.
 
 Like the logs, spans and measurements never hold the contents of a Request or an event.
+
+## Upgrading from 0.7
+
+- A Command whose row changed in the meantime now fails with a `ConflictException` instead of the `DbUpdateConcurrencyException` of EF Core or the `StaleStateException` of NHibernate, which is its `InnerException`. Change a `catch` around `SendAsync` that expects those.
+- Such a conflict counts as a rejection, like a `NotFoundException`: it is logged as information, and not as an error.
 
 ## Upgrading from 0.5
 

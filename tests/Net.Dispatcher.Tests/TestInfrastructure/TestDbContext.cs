@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 
 namespace Net.Dispatcher.Tests.TestInfrastructure;
@@ -14,12 +15,25 @@ public sealed class TestDbContext(DbContextOptions<TestDbContext> options) : DbC
 
     public DbSet<OutboxMessage> Outbox => Set<OutboxMessage>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddDispatcherOutbox().AddDispatcherInbox();
+    public DbSet<VersionedRow> Versioned => Set<VersionedRow>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddDispatcherOutbox().AddDispatcherInbox().AddDispatcherIdempotency();
 }
 
 public sealed record Probe(Guid Id);
 
 public sealed record Note(string Id);
+
+/// <summary>A row with a version, which EF Core and NHibernate check when they save it.</summary>
+public sealed class VersionedRow
+{
+    public string Id { get; set; } = "";
+
+    [ConcurrencyCheck]
+    public int Version { get; set; }
+
+    public string Name { get; set; } = "";
+}
 
 /// <summary>A scoped service with an id of its own, to tell DI scopes apart.</summary>
 public sealed class ScopeMarker

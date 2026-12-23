@@ -47,6 +47,11 @@ internal static class RequestCatalog
                 problems.Add($"{name} has {matching.Count} Handlers ({string.Join(", ", matching.Select(handler => handler.Implementation.FullName))}); it needs exactly one.");
             }
 
+            if (!shape.IsCommand && typeof(IIdempotentCommand).IsAssignableFrom(requestType))
+            {
+                problems.Add($"{name} implements IIdempotentCommand, but is not a Command: a Request that only reads can be repeated anyway.");
+            }
+
             if (attributesAuthorize && AuthorizationRules.Of(requestType) is { IsDeclared: false })
             {
                 problems.Add($"{name} has neither [Authorize] nor [AllowAnonymous]; every Request states who may send it.");

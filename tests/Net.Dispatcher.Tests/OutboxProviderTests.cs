@@ -1,10 +1,8 @@
 using System.Diagnostics;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Net.Dispatcher.Tests.TestInfrastructure;
-using NHibernate;
 
 namespace Net.Dispatcher.Tests;
 
@@ -13,7 +11,7 @@ public sealed class OutboxProviderTests
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> Providers => new() { "EntityFrameworkCore", "Dapper", "NHibernate" };
+    public static TheoryData<string> Providers => TestInfrastructure.Providers.All;
 
     [Theory]
     [MemberData(nameof(Providers))]
@@ -216,21 +214,7 @@ public sealed class OutboxProviderTests
         clock = appClock;
         return TestApp.Create(ProviderEventTestFeatures.TypesOf(provider), (dispatcher, connectionString) =>
         {
-            switch (provider)
-            {
-                case "EntityFrameworkCore":
-                    dispatcher.WithEntityFrameworkCore<TestDbContext>();
-                    break;
-                case "Dapper":
-                    dispatcher.WithDapper(_ => new SqliteConnection(connectionString)).WithDapperInboxTable();
-                    break;
-                default:
-                    dispatcher.Services.AddSingleton(NHibernateSetup.CreateSessionFactory(connectionString));
-                    dispatcher.Services.AddScoped(services => services.GetRequiredService<ISessionFactory>().OpenSession());
-                    dispatcher.WithNHibernate();
-                    break;
-            }
-
+            TestInfrastructure.Providers.Choose(dispatcher, provider, connectionString);
             dispatcher.WithEvents();
             dispatcher.Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(appClock));
         });

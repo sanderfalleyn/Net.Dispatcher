@@ -9,6 +9,7 @@ public static class EntityFrameworkCoreDispatcherBuilderExtensions
     /// Runs every Command in a transaction of <typeparamref name="TDbContext"/>: the Dispatcher begins it, saves the
     /// changes after the Handler and commits. An exception rolls it back. With a retrying execution strategy, such as
     /// <c>EnableRetryOnFailure</c>, a transient failure runs the Command again in a new transaction, Handler included.
+    /// A row whose concurrency token changed in the meantime becomes a <see cref="ConflictException"/>.
     /// A Request that only reads gets a DbContext that does not track changes. Events of WithEvents go into the table
     /// of <see cref="OutboxModelBuilderExtensions.AddDispatcherOutbox"/>, which the DbContext must map.
     /// </summary>
@@ -20,7 +21,9 @@ public static class EntityFrameworkCoreDispatcherBuilderExtensions
         where TDbContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.WithTransactions<EntityFrameworkCoreTransactions<TDbContext>>().WithOutbox<EntityFrameworkCoreOutbox<TDbContext>>();
+        return builder.WithTransactions<EntityFrameworkCoreTransactions<TDbContext>>()
+            .WithOutbox<EntityFrameworkCoreOutbox<TDbContext>>()
+            .WithIdempotencyStore<EntityFrameworkCoreIdempotencyStore<TDbContext>>();
     }
 }
 
@@ -36,7 +39,14 @@ internal sealed class EntityFrameworkCoreTransactions<TDbContext>(TDbContext db)
         // A retrying strategy, such as EnableRetryOnFailure, allows a transaction only inside it, and runs the whole
         // attempt again on a transient failure. The strategy EF Core uses without one runs it once.
         var strategy = db.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(attemptCancellation => RunInTransactionAsync(command, attemptCancellation), cancellationToken);
+        try
+        {
+            return await strategy.ExecuteAsync(attemptCancellation => RunInTransactionAsync(command, attemptCancellation), cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new ConflictException(innerException: exception);
+        }
     }
 
     public async Task<TResponse> RunReadAsync<TResponse>(Func<Task<TResponse>> read, CancellationToken cancellationToken)

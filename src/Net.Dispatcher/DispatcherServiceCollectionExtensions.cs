@@ -108,11 +108,19 @@ public static class DispatcherServiceCollectionExtensions
         services.AddScoped<CurrentEvent>();
         services.AddScoped<ICurrentEvent>(provider => provider.GetRequiredService<CurrentEvent>());
 
+        // Idempotency: inert until WithIdempotency.
+        services.AddSingleton<IdempotencyOptions>();
+        services.AddScoped<IdempotencyContext>();
+        services.AddScoped<IIdempotencyStore, NoIdempotencyStore>();
+        services.AddSingleton(new DispatcherMode(options.UsesRequestScope, AttributesAuthorize: options.AuthorizationProvider is null));
+
         // Pipeline steps, outermost first: the built-in ones, then the app's own.
         services.AddScoped(typeof(IPipelineStep<,>), typeof(DiagnosticsStep<,>));
         services.AddScoped(typeof(IPipelineStep<,>), typeof(AuthorizationStep<,>));
+        services.AddScoped(typeof(IPipelineStep<,>), typeof(RepeatedCommandStep<,>));
         services.AddScoped(typeof(IPipelineStep<,>), typeof(ValidationStep<,>));
         services.AddScoped(typeof(IPipelineStep<,>), typeof(TransactionStep<,>));
+        services.AddScoped(typeof(IPipelineStep<,>), typeof(HandledCommandStep<,>));
         foreach (var step in options.Steps)
         {
             services.AddScoped(typeof(IPipelineStep<,>), step);
@@ -124,7 +132,8 @@ public static class DispatcherServiceCollectionExtensions
     /// <summary>
     /// For a Web API: turns the exceptions of a rejected Request into ProblemDetails responses. Call
     /// <c>app.UseExceptionHandler()</c> as well. An <see cref="InvalidRequestException"/> becomes 400 with the errors per field,
-    /// a <see cref="ForbiddenException"/> 401 for an anonymous user and 403 otherwise, a <see cref="NotFoundException"/> 404.
+    /// a <see cref="ForbiddenException"/> 401 for an anonymous user and 403 otherwise, a <see cref="NotFoundException"/> 404,
+    /// a <see cref="ConflictException"/> 409.
     /// Any other exception goes on to the next exception handler, and becomes a 500 unless one handles it.
     /// The exception middleware does not log a failure again that the Dispatcher has already logged.
     /// </summary>
