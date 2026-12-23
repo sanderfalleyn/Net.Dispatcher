@@ -71,7 +71,6 @@ MA0053.public_class_should_be_sealed = true
 # The public API of the package is recorded in src/Net.Dispatcher/PublicAPI.*.txt, so a change to it is never an accident.
 # RS0026 is off: the only optional parameters are a CancellationToken and AddDispatcher's configure, the usual .NET pattern.
 dotnet_diagnostic.RS0016.severity = error
-dotnet_diagnostic.RS0017.severity = error
 dotnet_diagnostic.RS0026.severity = none
 
 # Naming: private fields are camelCase, without underscore. Constants are PascalCase.

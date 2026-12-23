@@ -1,7 +1,5 @@
 #nullable enable
 Net.Dispatcher.ConflictException
-Net.Dispatcher.ConflictException.ConflictException() -> void
-Net.Dispatcher.ConflictException.ConflictException(string! message, System.Exception? innerException = null) -> void
 Net.Dispatcher.DispatcherBuilder.WithIdempotency(System.Action<Net.Dispatcher.IdempotencyOptions!>? configure = null) -> Net.Dispatcher.DispatcherBuilder!
 Net.Dispatcher.DispatcherBuilder.WithIdempotencyStore<TStore>() -> Net.Dispatcher.DispatcherBuilder!
 Net.Dispatcher.DispatcherEndpointRouteBuilderExtensions

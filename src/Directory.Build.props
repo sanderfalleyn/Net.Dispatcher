@@ -5,6 +5,8 @@
 
   <!-- What every package shares; each project adds its PackageId, Description, PackageTags and README. -->
   <PropertyGroup>
+    <!-- RS0017: the declared public API holds something that is gone. It is reported in PublicAPI.*.txt, which .editorconfig does not reach. -->
+    <WarningsAsErrors>$(WarningsAsErrors);RS0017</WarningsAsErrors>
     <Authors>Net.Dispatcher contributors</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

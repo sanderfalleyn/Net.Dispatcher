@@ -182,7 +182,7 @@ public sealed class IdempotencyTests
 
         await app.StartHostedServicesAsync();
 
-        stored.ById.Should().BeEmpty();
+        await Eventually.HoldsAsync(() => stored.ById.Count is 0, "the old Command was forgotten");
     }
 
     [Fact]
