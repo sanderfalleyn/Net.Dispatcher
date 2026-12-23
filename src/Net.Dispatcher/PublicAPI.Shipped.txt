@@ -155,7 +155,9 @@ Net.Dispatcher.IOutbox.FailAsync(System.Guid id, string! error, System.DateTime?
 Net.Dispatcher.IOutbox.ForgetReceivedAsync(System.DateTime before, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
 Net.Dispatcher.IOutbox.GetGivenUpAsync(int count, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Net.Dispatcher.OutboxMessage!>!>!
 Net.Dispatcher.IOutbox.GetStatusAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Net.Dispatcher.OutboxStatus!>!
+Net.Dispatcher.IOutbox.HasReceivedAsync(System.Guid eventId, string! handler, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 Net.Dispatcher.IOutbox.ReceiveAsync(Net.Dispatcher.OutboxMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+Net.Dispatcher.IOutbox.ReleaseAsync(Net.Dispatcher.OutboxMessage! message, System.DateTime nextAttemptAt, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Net.Dispatcher.IOutbox.RemembersReceived.get -> bool
 Net.Dispatcher.IOutbox.RemoveAsync(System.Guid id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 Net.Dispatcher.IOutbox.RemoveGivenUpAsync(System.Guid id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!

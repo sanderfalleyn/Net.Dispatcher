@@ -1,3 +1,1 @@
 #nullable enable
-Net.Dispatcher.IOutbox.HasReceivedAsync(System.Guid eventId, string! handler, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
-Net.Dispatcher.IOutbox.ReleaseAsync(Net.Dispatcher.OutboxMessage! message, System.DateTime nextAttemptAt, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
